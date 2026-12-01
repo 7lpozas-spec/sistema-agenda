@@ -36,8 +36,9 @@ export function puedeMarcarResultado(rol: Rol): boolean {
   return rol === "ADMIN" || rol === "INSTRUCTOR";
 }
 
+/** Solo administración descarga o exporta información completa (CSV, Excel, PDF de reportes y documentos). */
 export function puedeExportar(rol: Rol): boolean {
-  return rol === "ADMIN" || rol === "OPERADOR_AGENDA" || rol === "INSTRUCTOR";
+  return rol === "ADMIN";
 }
 
 export function puedeBloquear(rol: Rol): boolean {

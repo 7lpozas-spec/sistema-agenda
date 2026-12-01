@@ -26,7 +26,7 @@ describe("atención sin hora en mesón", () => {
     }
     expect((await llamar("/meson", { sesion: recepcion })).status).toBe(200);
     expect((await llamar("/meson", { sesion: admin })).status).toBe(200);
-    expect((await llamar("/meson?fecha=2026-01-05", { sesion: recepcion })).status).toBe(403);
+    expect((await llamar("/meson?fecha=2026-01-05", { sesion: recepcion })).status).toBe(200);
     expect((await llamar("/meson?fecha=2026-01-05", { sesion: admin })).status).toBe(200);
     expect((await llamar("/config/servicios-meson", { method: "POST", sesion: recepcion, body: { nombre: "Servicio no permitido" } })).status).toBe(403);
     expect((await llamar("/export/meson.csv", { sesion: recepcion })).status).toBe(403);

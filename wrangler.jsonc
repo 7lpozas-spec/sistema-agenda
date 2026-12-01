@@ -45,11 +45,17 @@
   "durable_objects": {
     "bindings": [
       { "name": "AGENDA_LOCK", "class_name": "AgendaLock" },
-      { "name": "CAPTURE_SESSION", "class_name": "CaptureSession" }
+      { "name": "CAPTURE_SESSION", "class_name": "CaptureSession" },
+      { "name": "GUARDIA_INGRESO", "class_name": "GuardiaIngreso" }
     ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["AgendaLock", "CaptureSession"] }
+    { "tag": "v1", "new_sqlite_classes": ["AgendaLock", "CaptureSession"] },
+    { "tag": "v2", "new_sqlite_classes": ["GuardiaIngreso"] }
+  ],
+  // Primer freno del ingreso, por IP y sin costo de D1 ni de Durable Objects.
+  "ratelimits": [
+    { "name": "LIMITE_INGRESO", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }
   ],
   "env": {
     "test": {
@@ -75,10 +81,14 @@
           "bucket_name": "licencias-recoleta-fotos-test"
         }
       ],
+      "ratelimits": [
+        { "name": "LIMITE_INGRESO", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }
+      ],
       "durable_objects": {
         "bindings": [
           { "name": "AGENDA_LOCK", "class_name": "AgendaLock" },
-          { "name": "CAPTURE_SESSION", "class_name": "CaptureSession" }
+          { "name": "CAPTURE_SESSION", "class_name": "CaptureSession" },
+          { "name": "GUARDIA_INGRESO", "class_name": "GuardiaIngreso" }
         ]
       }
     }

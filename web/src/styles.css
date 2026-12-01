@@ -511,3 +511,9 @@
     margin-top: 0;
   }
 }
+
+.doc-vista {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  user-select: none;
+}

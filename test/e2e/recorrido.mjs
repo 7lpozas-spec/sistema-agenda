@@ -76,11 +76,8 @@ try {
   assert.equal(await page.getByRole("link", { name: "Atención", exact: true }).count(), 0);
   assert.equal(await page.getByRole("link", { name: "Sin hora" }).count(), 0);
   await page.screenshot({ path: `${salida}/03-inicio.png`, fullPage: true });
-  const descarga = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Descargar Excel" }).click();
-  const archivo = await descarga;
-  assert.match(archivo.suggestedFilename(), /\.xlsx$/);
-  await archivo.saveAs(`${salida}/estadisticas.xlsx`);
+  assert.equal(await page.getByRole("link", { name: "Descargar Excel" }).count(), 0);
+  assert.equal(await page.getByRole("link", { name: "Descargar CSV" }).count(), 0);
 
   await page.getByRole("link", { name: "Agenda general", exact: true }).click();
   await page.waitForURL("**/agenda/general");
@@ -252,7 +249,9 @@ try {
     return lienzo.toDataURL("image/jpeg", 0.8);
   })).split(",")[1], "base64");
   for (const doc of ["Carnet, frente", "Carnet, reverso"]) {
-    await page.getByRole("button", { name: `Fotografiar ${doc}` }).click();
+    // Tras el primer documento la cámara pasa sola al siguiente que falta.
+    if (!(await page.getByRole("dialog", { name: doc }).isVisible())) await page.getByRole("button", { name: `Fotografiar ${doc}` }).click();
+    await page.getByRole("dialog", { name: doc }).waitFor();
     await page.getByLabel("Subir archivo").setInputFiles({ name: "doc.jpg", mimeType: "image/jpeg", buffer: jpegPrima });
     await page.getByRole("img", { name: doc }).waitFor();
   }
@@ -270,7 +269,7 @@ try {
   await page.goto(`${base}/agenda/primera_vez`);
   await page.getByRole("heading", { name: "Agenda primera vez" }).waitFor();
   await page.getByRole("heading", { name: "Pendientes de agendar examen" }).waitFor();
-  await page.getByText("Ficticia, Prima").waitFor();
+  await page.getByText("Ficticia, Prima").first().waitFor();
   await page.screenshot({ path: `${salida}/17-pendientes-examen.png`, fullPage: true });
 
   await page.getByRole("button", { name: "Salir" }).click();
@@ -299,6 +298,12 @@ try {
 
   await page.getByRole("button", { name: "Salir" }).click();
   await entrar(page, "admin@ejemplo.cl", clave("LICENCIAS_CLAVE_ADMIN"));
+  await page.getByRole("heading", { name: "Dashboard" }).waitFor();
+  const descarga = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Descargar Excel" }).click();
+  const archivo = await descarga;
+  assert.match(archivo.suggestedFilename(), /\.xlsx$/);
+  await archivo.saveAs(`${salida}/estadisticas.xlsx`);
   await page.goto(`${base}/admin`);
   await page.getByRole("heading", { name: "Administración" }).waitFor();
   await page.getByLabel("Zona horaria").waitFor();

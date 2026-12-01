@@ -688,7 +688,7 @@ export function Agenda() {
                           {guardando ? "Guardando…" : "Marcar llegada"}
                         </button>
                       ) : null}
-                      {puedeReservar && elegida.estado === "AGENDADA" ? (
+                      {puedeReservar && elegida.estado === "AGENDADA" && fecha >= fechaHoy() ? (
                         <MoverCita
                           bloques={bloques.filter((b) => b.hora !== elegida.hora && sePuedeReservar(fecha, b))}
                           guardando={guardando}
@@ -696,10 +696,10 @@ export function Agenda() {
                         />
                       ) : null}
                       <Link
-                        className={(elegida.docs_cargados ?? 0) < (elegida.docs_requeridos ?? 0) ? "btn bg-pine text-white" : "btn border border-line bg-white"}
+                        className={fecha >= fechaHoy() && (elegida.docs_cargados ?? 0) < (elegida.docs_requeridos ?? 0) ? "btn bg-pine text-white" : "btn border border-line bg-white"}
                         to={`/citas/${elegida.id}`}
                       >
-                        {(elegida.docs_cargados ?? 0) < (elegida.docs_requeridos ?? 0) ? "Fotografiar documentos" : "Abrir ficha"}
+                        {fecha >= fechaHoy() && (elegida.docs_cargados ?? 0) < (elegida.docs_requeridos ?? 0) ? "Fotografiar documentos" : "Abrir ficha"}
                       </Link>
                     </div>
                   </>

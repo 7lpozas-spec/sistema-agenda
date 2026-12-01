@@ -37,7 +37,8 @@ import { estadoExamenPractico, listarPendientesExamen } from "./servicios/examen
 import { buscarPersona, cambiarEstadoAtencion, cerrarMesonPendiente, crearServicio, editarServicio, esEstadoMeson, listarDia, listarServicios, numeroTexto, registrarAtencion, resumenMeson } from "./servicios/meson";
 import { libroXlsx, reportePdf } from "./exportar/documentos";
 import { comprobantePdf } from "./exportar/comprobante";
-import { candado, sala } from "./locks";
+import { candado, guardiaIngreso, sala } from "./locks";
+import { documentoCsv } from "./exportar/csv";
 import { driveListo, leerDeDrive, subirADrive } from "./services/almacen";
 type Variables = { usuario: Usuario; csrfHash: string };
 interface Usuario {
@@ -53,6 +54,17 @@ interface Usuario {
 
 const SESION = "lic_sesion";
 const CSRF = "lic_csrf";
+export const DURACION_SESION_MS = 10 * 3_600_000;
+const ZONA = "America/Santiago";
+let hashCuentaInexistente: Promise<string> | null = null;
+
+function hoyChile(ahora = new Date()): string {
+  return partesEnZona(ahora, ZONA).fecha;
+}
+/** Las fechas anteriores a hoy (hora de Chile) quedan de solo lectura para todos los roles. */
+function exigirFechaAbierta(fecha: string): void {
+  if (fecha < hoyChile()) throw new ErrorApp(409, "FECHA_CERRADA", "Esa fecha ya pasó. Solo se puede consultar.");
+}
 
 function ipDe(request: Request): string {
   return request.headers.get("cf-connecting-ip") ?? "local";
@@ -87,7 +99,7 @@ async function tipoPorId(db: D1Database, id: string): Promise<TipoTramite | null
 export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
   const app = new Hono<{ Bindings: Env; Variables: Variables }>();
   app.onError((error, c) => {
-    if (error instanceof ErrorApp) return c.json({ codigo: error.codigo, mensaje: error.message }, error.status as 400);
+    if (error instanceof ErrorApp) return c.json({ codigo: error.codigo, mensaje: error.message }, error.status as 400, error.cabeceras);
     console.log(JSON.stringify({ nivel: "error", evento: "no_controlado", mensaje: error instanceof Error ? error.message : "error" }));
     return c.json({ codigo: "ERROR_INTERNO", mensaje: "No se pudo completar la operación." }, 500);
   });
@@ -112,23 +124,29 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const cuerpo = await leerJson(c.req.raw);
     const email = texto(cuerpo.email, "El correo", 3, 120).toLowerCase();
     const contrasena = typeof cuerpo.contrasena === "string" ? cuerpo.contrasena : "";
-    const desde = new Date(Date.now() - 15 * 60_000).toISOString();
-    const fallos = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM intentos_login WHERE email = ? AND ok = 0 AND created_at > ?").bind(email, desde).first<{ n: number }>();
-    if ((fallos?.n ?? 0) >= 5) throw new ErrorApp(429, "BLOQUEADO", "Demasiados intentos. Espere 15 minutos.");
+    const ip = ipDe(c.req.raw);
+    const limite = c.req.header("cf-connecting-ip") ? await c.env.LIMITE_INGRESO?.limit({ key: ip }).catch(() => ({ success: true })) : null;
+    if (limite && !limite.success) throw demasiados({ permitido: false, codigo: "ESPERA", esperaSeg: 60 });
+    const guardia = guardiaIngreso(c.env);
+    const revision = await guardia.revisar(ip, email);
+    if (!revision.permitido) throw demasiados(revision);
     const usuario = await c.env.DB.prepare("SELECT * FROM usuarios WHERE email = ?").bind(email).first<Usuario & { password_hash: string }>();
-    const hash = usuario?.password_hash ?? (await hashContrasena("cuenta-inexistente", iteracionesDeEntorno(c.env.PBKDF2_ITERATIONS)));
+    hashCuentaInexistente ??= hashContrasena("cuenta-inexistente", iteracionesDeEntorno(c.env.PBKDF2_ITERATIONS));
+    const hash = usuario?.password_hash ?? (await hashCuentaInexistente);
     const coincide = await verificarContrasena(contrasena, hash);
-    await c.env.DB.prepare("INSERT INTO intentos_login (id, email, ip, ok, created_at) VALUES (?, ?, ?, ?, ?)")
-      .bind(crypto.randomUUID(), email, ipDe(c.req.raw), coincide && usuario && usuario.activo === 1 ? 1 : 0, new Date().toISOString()).run();
-    if (!usuario || !coincide) throw new ErrorApp(401, "CREDENCIALES", "El correo o la contraseña no coinciden.");
+    if (!usuario || !coincide) {
+      await guardia.fallo(ip, email);
+      throw new ErrorApp(401, "CREDENCIALES", "El correo o la contraseña no coinciden.");
+    }
+    await guardia.exito(ip, email);
     if (usuario.activo !== 1) throw new ErrorApp(403, "INACTIVO", "Esta cuenta está desactivada.");
     const token = tokenUrl();
     const csrf = tokenUrl();
-    const expira = new Date(Date.now() + 8 * 3_600_000).toISOString();
+    const expira = new Date(Date.now() + DURACION_SESION_MS).toISOString();
     await c.env.DB.prepare("INSERT INTO sesiones (id, usuario_id, token_hash, csrf_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .bind(crypto.randomUUID(), usuario.id, await sha256Hex(token), await sha256Hex(csrf), expira, new Date().toISOString()).run();
     const seguro = new URL(c.req.url).protocol === "https:";
-    const base = { path: "/", sameSite: "Lax" as const, secure: seguro, maxAge: 8 * 3600 };
+    const base = { path: "/", sameSite: "Lax" as const, secure: seguro, maxAge: DURACION_SESION_MS / 1000 };
     setCookie(c, SESION, token, { ...base, httpOnly: true });
     setCookie(c, CSRF, csrf, { ...base, httpOnly: false });
     await auditar(c.env.DB, { usuarioId: usuario.id, accion: "login", entidad: "usuario", entidadId: usuario.id, ip: ipDe(c.req.raw) });
@@ -434,10 +452,6 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     if (!agendasDeCitas(c.get("usuario").rol).includes(cita.agenda_id as AgendaId)) {
       throw new ErrorApp(403, "SIN_PERMISO", "Su rol no puede ver esa agenda.");
     }
-    const hoyCita = partesEnZona(new Date(), "America/Santiago").fecha;
-    if (c.get("usuario").rol === "RECEPCION" && cita.fecha !== hoyCita) {
-      throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo ve las citas de hoy.");
-    }
     const tipo = await tipoPorId(c.env.DB, cita.tipo_tramite_id);
     const direccion = await parametro(c.env.DB, "direccion_atencion");
     const historial = await c.env.DB.prepare("SELECT evento, antes, despues, at FROM cita_historial WHERE cita_id = ? ORDER BY at").bind(cita.id).all();
@@ -477,6 +491,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const cita = await citaCompleta(c.env.DB, c.req.param("id"));
     if (!cita) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa cita.");
     if (!puedeCrearCita(usuario.rol, cita.agenda_id as AgendaId)) throw new ErrorApp(403, "SIN_PERMISO", "No puede reagendar esa agenda.");
+    exigirFechaAbierta(cita.fecha);
     if (cita.estado !== "AGENDADA") throw new ErrorApp(409, "ESTADO_INVALIDO", "Solo se reagenda una cita agendada.");
     const cuerpo = await leerJson(c.req.raw);
     const fecha = texto(cuerpo.fecha, "La fecha", 10, 10);
@@ -512,6 +527,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const cita = await citaCompleta(c.env.DB, c.req.param("id"));
     if (!cita) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa cita.");
     if (!puedeConfirmarAsistencia(usuario.rol, cita.agenda_id as AgendaId)) throw new ErrorApp(403, "SIN_PERMISO", "No puede marcar la asistencia de esa agenda.");
+    exigirFechaAbierta(cita.fecha);
     if (usuario.rol === "RECEPCION" && cita.fecha !== partesEnZona(new Date(), "America/Santiago").fecha) {
       throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo marca la asistencia de hoy.");
     }
@@ -541,9 +557,8 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
       throw new ErrorApp(403, "SIN_PERMISO", "No puede ver la lista del día.");
     }
     const hoyLista = partesEnZona(new Date(), "America/Santiago").fecha;
-    const pedida = c.req.query("fecha") ?? hoyLista;
-    if (usuario.rol === "RECEPCION" && pedida !== hoyLista) throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo ve las citas de hoy.");
-    const fecha = pedida;
+    const fecha = c.req.query("fecha") ?? hoyLista;
+    if (!fechaValida(fecha)) throw new ErrorApp(400, "DATO_INVALIDO", "La fecha no es válida.");
     const agendaFiltro = usuario.rol === "INSTRUCTOR" ? "PRIMERA_VEZ" : c.req.query("agenda") && esAgenda(c.req.query("agenda") ?? "") ? c.req.query("agenda")! : "";
     if (agendaFiltro && !agendasDeCitas(usuario.rol).includes(agendaFiltro as AgendaId)) {
       throw new ErrorApp(403, "SIN_PERMISO", "Su rol no puede ver esa agenda.");
@@ -591,15 +606,24 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     ).bind(c.req.param("id")).first<{ id: string; ruta: string; mime: string; fecha: string; agenda_id: string; drive_file_id: string; contenido: ArrayBuffer | null }>();
     if (!doc) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe ese documento.");
     const usuario = c.get("usuario");
-    const hoy = partesEnZona(new Date(), "America/Santiago").fecha;
     if (!puedeFotografiar(usuario.rol, doc.agenda_id as AgendaId) && !puedeVerAgenda(usuario.rol, doc.agenda_id as AgendaId)) {
       throw new ErrorApp(403, "SIN_PERMISO", "No puede ver ese documento.");
     }
-    if (usuario.rol === "INSTRUCTOR" && doc.fecha !== hoy) throw new ErrorApp(403, "SIN_PERMISO", "Solo puede ver documentos de las citas de hoy.");
-    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "leer_documento", entidad: "documento", entidadId: doc.id, ip: ipDe(c.req.raw), userAgent: c.req.header("user-agent") ?? "" });
+    const descargar = c.req.query("descargar") === "1";
+    if (descargar && usuario.rol !== "ADMIN") throw new ErrorApp(403, "SOLO_ADMIN", "Solo administración descarga documentos.");
+    if (!descargar && usuario.rol !== "ADMIN" && !esVistaIncrustada(c.req.raw)) {
+      throw new ErrorApp(403, "SOLO_VISTA", "El documento solo se ve en la ficha.");
+    }
+    await auditar(c.env.DB, { usuarioId: usuario.id, accion: descargar ? "descargar_documento" : "leer_documento", entidad: "documento", entidadId: doc.id, ip: ipDe(c.req.raw), userAgent: c.req.header("user-agent") ?? "" });
     const guardado = await leerFotoGuardada(c.env, doc);
     if (!guardado) throw new ErrorApp(404, "PENDIENTE_DRIVE", "El documento está pendiente de sincronizar.");
-    return c.body(guardado, 200, { "content-type": doc.mime, "cache-control": "private, no-store" });
+    const extension = doc.mime === "image/png" ? "png" : doc.mime === "image/webp" ? "webp" : "jpg";
+    return c.body(guardado, 200, {
+      "content-type": doc.mime,
+      "content-disposition": descargar ? `attachment; filename="documento-${doc.id.slice(0, 8)}.${extension}"` : "inline",
+      "cache-control": "private, no-store, max-age=0",
+      "cross-origin-resource-policy": "same-origin",
+    });
   });
 
   api.get("/export/citas.csv", async (c) => {
@@ -620,11 +644,12 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     ).bind(desde, hasta, agenda && esAgenda(agenda) ? agenda : null, agenda ?? null).all<{
       fecha: string; hora: string; agenda_id: string; estado: string; es_sobrecupo: number; tramite: string; rut: string; nombres: string; apellidos: string;
     }>();
-    const lineas = ["fecha;hora;agenda;estado;sobrecupo;tramite;rut;nombre"];
+    const lineas: unknown[][] = [["fecha", "hora", "agenda", "estado", "sobrecupo", "tramite", "rut", "nombre"]];
     for (const fila of filas.results) {
-      lineas.push([formatearFecha(fila.fecha), fila.hora, fila.agenda_id, fila.estado, fila.es_sobrecupo, fila.tramite, formatearRut(fila.rut), `${fila.nombres} ${fila.apellidos}`].join(";"));
+      lineas.push([formatearFecha(fila.fecha), fila.hora, fila.agenda_id, fila.estado, fila.es_sobrecupo, fila.tramite, formatearRut(fila.rut), `${fila.nombres} ${fila.apellidos}`]);
     }
-    return c.body(`\uFEFF${lineas.join("\n")}`, 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": "attachment; filename=citas.csv" });
+    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "exportar_citas", entidad: "cita", despues: { desde, hasta, filas: filas.results.length }, ip: ipDe(c.req.raw) });
+    return c.body(documentoCsv(lineas), 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": "attachment; filename=citas.csv" });
   });
 
   api.post("/config/sobrecupos", async (c) => {
@@ -637,6 +662,8 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const tope = Number(cuerpo.topePorDia);
     const motivo = texto(cuerpo.motivo, "El motivo", 3, 200);
     if (!Number.isInteger(tope) || tope < 1) throw new ErrorApp(400, "DATO_INVALIDO", "El tope diario debe ser un entero mayor que cero.");
+    if (!fechaValida(desde) || !fechaValida(hasta) || hasta < desde) throw new ErrorApp(400, "DATO_INVALIDO", "Revise el rango de fechas.");
+    exigirFechaAbierta(desde);
     let advertencia: string | null = null;
     if (agenda === "PRIMERA_VEZ") {
       const dia = await c.env.DB.prepare("SELECT capacidad FROM cupos_dia WHERE agenda_id = 'PRIMERA_VEZ' AND fecha = ?").bind(desde).first<{ capacidad: number }>();
@@ -660,6 +687,8 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const cuerpo = await leerJson(c.req.raw);
     const fecha = texto(cuerpo.fecha, "La fecha", 10, 10);
     const motivo = texto(cuerpo.motivo, "El motivo", 3, 200);
+    if (!fechaValida(fecha)) throw new ErrorApp(400, "DATO_INVALIDO", "La fecha no es válida.");
+    exigirFechaAbierta(fecha);
     const examinador = await c.env.DB.prepare("SELECT id FROM examinadores WHERE activo = 1 LIMIT 1").first<{ id: string }>();
     if (!examinador) throw new ErrorApp(409, "SIN_EXAMINADOR", "No hay un examinador activo.");
     await c.env.DB.prepare(
@@ -691,9 +720,15 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     for (const item of movimientos) {
       if (!esObjeto(item)) continue;
       const cita = await citaCompleta(c.env.DB, String(item.citaId ?? ""));
-      if (!cita || cita.estado !== "AGENDADA") continue;
+      if (!cita || cita.estado !== "AGENDADA" || cita.fecha < hoyChile()) continue;
       const fecha = String(item.fecha ?? "");
       const hora = String(item.hora ?? "");
+      if (!fechaValida(fecha) || !/^\d{2}:\d{2}$/.test(hora)) continue;
+      try {
+        await validarVentana(c.env.DB, cita.agenda_id, fecha, hora);
+      } catch {
+        continue;
+      }
       const tipo = await tipoPorId(c.env.DB, cita.tipo_tramite_id);
       const agenda = await c.env.DB.prepare("SELECT duracion_bloque_min FROM agendas WHERE id = ?").bind(cita.agenda_id).first<{ duracion_bloque_min: number }>();
       const bloques = bloquesDeTipo(tipo?.duracion_slot_min ?? null, agenda?.duracion_bloque_min ?? 30);
@@ -704,7 +739,10 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
       await candado(c.env, cita.agenda_id).liberar({
         agendaId: cita.agenda_id, fecha: cita.fecha, hora: cita.hora, cantidad: 1, bloques, duracionBloque: agenda?.duracion_bloque_min ?? 30, sobrecupo: false,
       });
-      await c.env.DB.prepare("UPDATE citas SET fecha = ?, hora = ?, actualizado_at = ? WHERE id = ?").bind(fecha, hora, new Date().toISOString(), cita.id).run();
+      const marca = new Date().toISOString();
+      await c.env.DB.prepare("UPDATE citas SET fecha = ?, hora = ?, actualizado_por = ?, actualizado_at = ? WHERE id = ? AND estado = 'AGENDADA'").bind(fecha, hora, c.get("usuario").id, marca, cita.id).run();
+      await c.env.DB.prepare("INSERT INTO cita_historial (id, cita_id, evento, antes, despues, usuario_id, at) VALUES (?, ?, 'REAGENDADA', ?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), cita.id, JSON.stringify({ fecha: cita.fecha, hora: cita.hora }), JSON.stringify({ fecha, hora, origen: "bloque" }), c.get("usuario").id, marca).run();
       if (cita.email && tipo) {
         const mensaje = await armarCorreo(c.env.DB, "REAGENDAMIENTO", { ...(await variablesCorreo(c.env, cita, tipo, fecha, hora)), fecha_anterior: formatearFecha(cita.fecha) }, cita.id, cita.email);
         if (mensaje) await despachar(c.env, mensaje);
@@ -757,7 +795,11 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     if (typeof cuerpo.contrasena === "string" && cuerpo.contrasena) {
       if (!contrasenaAceptable(cuerpo.contrasena)) throw new ErrorApp(400, "DATO_INVALIDO", "La clave necesita 12 caracteres, con mayúscula, minúscula y número.");
       const hash = await hashContrasena(cuerpo.contrasena, iteracionesDeEntorno(c.env.PBKDF2_ITERATIONS));
-      await c.env.DB.prepare("UPDATE usuarios SET password_hash = ? WHERE id = ?").bind(hash, id).run();
+      const propia = await sha256Hex(getCookie(c, SESION) ?? "");
+      await c.env.DB.batch([
+        c.env.DB.prepare("UPDATE usuarios SET password_hash = ? WHERE id = ?").bind(hash, id),
+        c.env.DB.prepare("DELETE FROM sesiones WHERE usuario_id = ? AND token_hash <> ?").bind(id, propia),
+      ]);
     }
     await auditar(c.env.DB, { usuarioId: c.get("usuario").id, accion: "editar_usuario", entidad: "usuario", entidadId: id, despues: { activo: cuerpo.activo ?? null, clave: typeof cuerpo.contrasena === "string" }, ip: ipDe(c.req.raw) });
     return c.json({ ok: true });
@@ -784,24 +826,25 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const filtro = filtroVisible(c.get("usuario"), consulta(c), partesEnZona(new Date(), "America/Santiago").fecha);
     const datos = await armarEstadisticas(c.env.DB, filtro);
     const listado = await listadoCitas(c.env.DB, filtro);
-    const lineas = [
-      "seccion;clave;valor",
-      `kpi;citas_hoy;${datos.kpis.hoy}`,
-      `kpi;citas_semana;${datos.kpis.semana}`,
-      `kpi;citas_mes;${datos.kpis.mes}`,
-      `kpi;citas_periodo;${datos.kpis.periodo}`,
-      `kpi;asistieron;${datos.kpis.asistieron}`,
-      `kpi;no_asistieron;${datos.kpis.noAsistieron}`,
-      `kpi;atrasados;${datos.kpis.atrasados}`,
-      `kpi;canceladas;${datos.kpis.canceladas}`,
-      ...datos.porTipo.map((fila) => `tipo;${fila.nombre};${fila.citas}`),
-      ...datos.porOperador.map((fila) => `operador;${fila.nombre};${fila.citas}`),
-      ...datos.ocupacion.map((fila) => `ocupacion;${fila.agenda};${fila.porcentaje}`),
-      "",
-      "fecha;hora;agenda;estado;tramite;rut;nombre;operador",
-      ...listado.results.map((fila) => [formatearFecha(fila.fecha), fila.hora, fila.agenda_id, fila.estado, fila.tramite, formatearRut(fila.rut), `${fila.nombres} ${fila.apellidos}`, fila.operador].join(";")),
+    const lineas: unknown[][] = [
+      ["seccion", "clave", "valor"],
+      ["kpi", "citas_hoy", datos.kpis.hoy],
+      ["kpi", "citas_semana", datos.kpis.semana],
+      ["kpi", "citas_mes", datos.kpis.mes],
+      ["kpi", "citas_periodo", datos.kpis.periodo],
+      ["kpi", "asistieron", datos.kpis.asistieron],
+      ["kpi", "no_asistieron", datos.kpis.noAsistieron],
+      ["kpi", "atrasados", datos.kpis.atrasados],
+      ["kpi", "canceladas", datos.kpis.canceladas],
+      ...datos.porTipo.map((fila) => ["tipo", fila.nombre, fila.citas]),
+      ...datos.porOperador.map((fila) => ["operador", fila.nombre, fila.citas]),
+      ...datos.ocupacion.map((fila) => ["ocupacion", fila.agenda, fila.porcentaje]),
+      [],
+      ["fecha", "hora", "agenda", "estado", "tramite", "rut", "nombre", "operador"],
+      ...listado.results.map((fila) => [formatearFecha(fila.fecha), fila.hora, fila.agenda_id, fila.estado, fila.tramite, formatearRut(fila.rut), `${fila.nombres} ${fila.apellidos}`, fila.operador]),
     ];
-    return c.body(`\uFEFF${lineas.join("\n")}`, 200, {
+    await auditar(c.env.DB, { usuarioId: c.get("usuario").id, accion: "exportar_estadisticas", entidad: "cita", despues: { desde: filtro.desde, hasta: filtro.hasta }, ip: ipDe(c.req.raw) });
+    return c.body(documentoCsv(lineas), 200, {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename=estadisticas-${filtro.desde}-${filtro.hasta}.csv`,
     });
@@ -964,6 +1007,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     if (!cita) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa cita.");
     if (!puedeConfirmarAsistencia(usuario.rol, cita.agenda_id as AgendaId)) throw new ErrorApp(403, "SIN_PERMISO", "No puede marcar la atención.");
     const hoy = partesEnZona(new Date(), "America/Santiago").fecha;
+    exigirFechaAbierta(cita.fecha);
     if (usuario.rol === "RECEPCION" && cita.fecha !== hoy) throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo atiende las citas de hoy.");
     if (cita.estado !== "ASISTIO" && cita.estado !== "ATRASADO") throw new ErrorApp(409, "ESTADO_INVALIDO", "Primero marque la llegada.");
     const marca = new Date().toISOString();
@@ -996,6 +1040,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const agenda = texto(cuerpo.agendaId, "La agenda", 3, 20);
     const fecha = texto(cuerpo.fecha, "La fecha", 10, 10);
     if (!esAgenda(agenda) || !fechaValida(fecha)) throw new ErrorApp(400, "DATO_INVALIDO", "La agenda o la fecha no es válida.");
+    exigirFechaAbierta(fecha);
     const citas = await citasDelCierre(c.env.DB, agenda, fecha, null);
     const propuestas = await proponerTrasCierre(c.env.DB, agenda, new Date(), citas, { fecha });
     return c.json({ citas, propuestas });
@@ -1010,6 +1055,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const motivo = typeof cuerpo.motivo === "string" ? cuerpo.motivo.trim() : "";
     if (!esAgenda(agenda) || !fechaValida(fecha)) throw new ErrorApp(400, "DATO_INVALIDO", "La agenda o la fecha no es válida.");
     if (hora && !/^\d{2}:\d{2}$/.test(hora)) throw new ErrorApp(400, "DATO_INVALIDO", "La hora no es válida.");
+    exigirFechaAbierta(fecha);
     if (!hora && motivo.length < 3) throw new ErrorApp(400, "DATO_INVALIDO", "El motivo del día es obligatorio.");
     const movimientos = Array.isArray(cuerpo.movimientos) ? cuerpo.movimientos.filter(esObjeto).slice(0, 80).map((item) => ({
       citaId: String(item.citaId ?? ""),
@@ -1037,7 +1083,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const hechos: { id: string; fecha: string; hora: string }[] = [];
     for (const item of movimientos) {
       const cita = await citaCompleta(c.env.DB, String(item.citaId ?? ""));
-      if (!cita || cita.estado !== "AGENDADA") continue;
+      if (!cita || cita.estado !== "AGENDADA" || cita.fecha < hoyChile()) continue;
       const fecha = typeof item.fecha === "string" ? item.fecha : "";
       const hora = typeof item.hora === "string" ? item.hora : "";
       if (!fechaValida(fecha) || !/^\d{2}:\d{2}$/.test(hora)) continue;
@@ -1107,7 +1153,6 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const hoy = partesEnZona(new Date(), "America/Santiago").fecha;
     const fecha = c.req.query("fecha") ?? hoy;
     if (!fechaValida(fecha)) throw new ErrorApp(400, "DATO_INVALIDO", "La fecha no es válida.");
-    if (usuario.rol !== "ADMIN" && fecha !== hoy) throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo ve las atenciones de hoy.");
     const q = limpiarLinea(c.req.query("q") ?? "").slice(0, 60);
     const atenciones = await listarDia(c.env.DB, fecha, q, normalizarRut(q));
     return c.json({ fecha, atenciones, resumen: await resumenMeson(c.env.DB, fecha, fecha) });
@@ -1165,13 +1210,12 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
        LEFT JOIN usuarios r ON r.id = a.registrado_por LEFT JOIN usuarios t ON t.id = a.atendido_por
        WHERE a.fecha >= ? AND a.fecha <= ? ORDER BY a.fecha, a.numero LIMIT 20000`,
     ).bind(desde, hasta).all<Record<string, string | number | null>>();
-    const celda = (valor: unknown) => `"${String(valor ?? "").replace(/"/g, '""')}"`;
-    const lineas = [["Fecha", "Número", "RUT", "Nombre", "Servicio", "Estado", "Llegada", "Atención", "Término", "Registró", "Atendió", "Observación"].map(celda).join(";")];
+    const lineas: unknown[][] = [["Fecha", "Número", "RUT", "Nombre", "Servicio", "Estado", "Llegada", "Atención", "Término", "Registró", "Atendió", "Observación"]];
     for (const f of filas.results) {
-      lineas.push([f.fecha, numeroTexto(Number(f.numero)), formatearRut(String(f.rut)), f.nombre, f.servicio, f.estado, f.llegada_at, f.atencion_at, f.termino_at, f.registro, f.atendio, f.observacion].map(celda).join(";"));
+      lineas.push([f.fecha, numeroTexto(Number(f.numero)), formatearRut(String(f.rut)), f.nombre, f.servicio, f.estado, f.llegada_at, f.atencion_at, f.termino_at, f.registro, f.atendio, f.observacion]);
     }
     await auditar(c.env.DB, { usuarioId: c.get("usuario").id, accion: "exportar_meson", entidad: "atencion_meson", despues: { desde, hasta, filas: filas.results.length }, ip: ipDe(c.req.raw) });
-    return binario(c, new TextEncoder().encode(`\ufeff${lineas.join("\r\n")}`), "text/csv; charset=utf-8", `meson-${desde}-${hasta}.csv`, "attachment");
+    return binario(c, new TextEncoder().encode(documentoCsv(lineas)), "text/csv; charset=utf-8", `meson-${desde}-${hasta}.csv`, "attachment");
   });
 
   api.post("/jornada/cerrar", async (c) => {
@@ -1191,8 +1235,6 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     if (!cita) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa cita.");
     const usuario = c.get("usuario");
     if (!agendasDeCitas(usuario.rol).includes(cita.agenda_id as AgendaId)) throw new ErrorApp(403, "SIN_PERMISO", "Su rol no puede ver esa cita.");
-    const hoy = partesEnZona(new Date(), "America/Santiago").fecha;
-    if (usuario.rol === "RECEPCION" && cita.fecha !== hoy) throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo ve las citas de hoy.");
     const tipo = await tipoPorId(c.env.DB, cita.tipo_tramite_id);
     const docs = await estadoDocumentos(c.env.DB, cita.id, { agenda_id: cita.agenda_id, tipo });
     if (!comprobanteDisponible(cita.estado, docs.faltantes)) {
@@ -1242,6 +1284,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const hora = texto(cuerpo.hora, "La hora", 5, 5);
     if (!esAgenda(agenda)) throw new ErrorApp(400, "DATO_INVALIDO", "La agenda no existe.");
     if (!fechaValida(fecha) || !/^\d{2}:\d{2}$/.test(hora)) throw new ErrorApp(400, "DATO_INVALIDO", "La fecha o la hora no es válida.");
+    exigirFechaAbierta(fecha);
     const citas = await citasDelCierre(c.env.DB, agenda, fecha, hora);
     const propuestas = await proponerTrasCierre(c.env.DB, agenda, new Date(), citas, { fecha, hora });
     return c.json({ citas, propuestas });
@@ -1253,6 +1296,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const cita = await citaCompleta(c.env.DB, c.req.param("id"));
     if (!cita) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa cita.");
     if (cita.agenda_id !== "PRIMERA_VEZ") throw new ErrorApp(409, "ESTADO_INVALIDO", "El resultado corresponde al examen de primera vez.");
+    exigirFechaAbierta(cita.fecha);
     const cuerpo = await leerJson(c.req.raw);
     const resultado = texto(cuerpo.resultado, "El resultado", 8, 10);
     if (resultado !== "APROBADO" && resultado !== "REPROBADO" && resultado !== "NO_ASISTIO") {
@@ -1286,6 +1330,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const cita = await citaCompleta(c.env.DB, c.req.param("id") ?? "");
     if (!cita) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa cita.");
     if (!puedeCrearCita(usuario.rol, cita.agenda_id as AgendaId)) throw new ErrorApp(403, "SIN_PERMISO", "No puede modificar esa agenda.");
+    exigirFechaAbierta(cita.fecha);
     const cuerpo = await leerJson(c.req.raw);
     const motivo = texto(cuerpo.motivo, "El motivo", 3, 200);
     if (cita.estado !== "AGENDADA" && cita.estado !== "ATRASADO") throw new ErrorApp(409, "ESTADO_INVALIDO", "Esa cita ya no se puede cambiar.");
@@ -1375,6 +1420,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     if (!puedeFotografiar(usuario.rol, cita.agenda_id as AgendaId)) {
       throw new ErrorApp(403, "SIN_PERMISO", "No puede cargar documentos de esa cita.");
     }
+    exigirFechaAbierta(cita.fecha);
     if (usuario.rol === "RECEPCION" && cita.fecha !== partesEnZona(new Date(), "America/Santiago").fecha) {
       throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo carga documentos de las citas de hoy.");
     }
@@ -1432,7 +1478,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     await c.env.DB.batch(sentencias);
     const docs = await estadoDocumentos(c.env.DB, cita.id, { agenda_id: cita.agenda_id, tipo });
     await auditar(c.env.DB, { usuarioId: usuario.id, accion: "doc_subido", entidad: "documento", entidadId: id, despues: { tipo: tipoDoc, ruta, drive: Boolean(driveId) }, ip: ipDe(c.req.raw) });
-    await avisarOficina(c.env, { tipo: "foto", citaId: cita.id, agendaId: cita.agenda_id, documentoId: id });
+    await avisarOficina(c.env, { tipo: "foto", citaId: cita.id, agendaId: cita.agenda_id });
     return c.json({
       documento: { id, tipo: tipoDoc, bytes: bytes.byteLength, ruta, pagina, almacen: driveId ? "drive" : "local" },
       faltantes: docs.faltantes,
@@ -1508,6 +1554,18 @@ export async function sincronizarDrive(env: Env, limite = 6): Promise<number> {
   return subidos;
 }
 
+function demasiados(revision: { permitido: false; codigo: "BLOQUEADO" | "ESPERA"; esperaSeg: number }): ErrorApp {
+  const mensaje = revision.codigo === "BLOQUEADO"
+    ? `Demasiados intentos. Espere ${Math.ceil(revision.esperaSeg / 60)} min.`
+    : `Espere ${revision.esperaSeg} s antes de reintentar.`;
+  return new ErrorApp(429, revision.codigo, mensaje, { "retry-after": String(revision.esperaSeg) });
+}
+/** Ver es pedir la imagen desde la ficha (etiqueta img). Abrirla o guardarla directo no se permite fuera de administración. */
+function esVistaIncrustada(request: Request): boolean {
+  const destino = request.headers.get("sec-fetch-dest");
+  const sitio = request.headers.get("sec-fetch-site");
+  return destino === "image" && (sitio === "same-origin" || sitio === null);
+}
 function binario(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   datos: Uint8Array,
@@ -1708,6 +1766,7 @@ export async function tareasProgramadas(env: Env, ahora = new Date()): Promise<v
   const horaRecordatorio = mapa.hora_recordatorio ?? "10:00";
   await cerrarJornadasAutomaticas(env.DB, ahora, Number.isFinite(gracia) ? gracia : 30);
   await cerrarMesonPendiente(env.DB, partesEnZona(ahora, "America/Santiago").fecha, false, ahora, null);
+  await purgarVencidos(env.DB, ahora);
   await sincronizarDrive(env);
   if (partes.hora !== horaRecordatorio) return;
   const citas = await env.DB.prepare(
@@ -1738,4 +1797,14 @@ export async function tareasProgramadas(env: Env, ahora = new Date()): Promise<v
       env.DB.prepare("UPDATE citas SET recordatorio_enviado_at = ? WHERE id = ? AND recordatorio_enviado_at IS NULL").bind(ahora.toISOString(), id),
     ));
   }
+}
+
+/** Limpia sesiones vencidas, la tabla antigua de intentos y claves de reintento viejas. Sin filas que borrar no escribe nada. */
+export async function purgarVencidos(db: D1Database, ahora = new Date()): Promise<void> {
+  const dosDias = new Date(ahora.getTime() - 2 * 86_400_000).toISOString();
+  await db.batch([
+    db.prepare("DELETE FROM sesiones WHERE expires_at < ?").bind(ahora.toISOString()),
+    db.prepare("DELETE FROM intentos_login WHERE created_at < ?").bind(dosDias),
+    db.prepare("DELETE FROM idempotencia WHERE creado_at < ?").bind(dosDias),
+  ]);
 }

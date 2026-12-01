@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, fechaHumana } from "../api";
+import { api, fechaHoy, fechaHumana } from "../api";
 import { textoFecha } from "../fecha";
 import { useAuth } from "../auth";
-import { Camera } from "lucide-react";
+import { Camera, Download, ImageOff } from "lucide-react";
 import { Aviso, Docs, Estado, Esqueleto } from "../ui";
 import { useVivo } from "../vivo";
 import { etiquetaIntento, resultadoDeIntento } from "../../../src/domain/examen";
@@ -166,10 +166,13 @@ export function CitaDetalle() {
   if (!ficha || !cita) return <Esqueleto />;
 
   const rol = usuario?.rol;
-  const instructor = rol === "INSTRUCTOR" || rol === "ADMIN";
-  const puedeMover = rol === "ADMIN" || rol === "OPERADOR_AGENDA";
-  const puedeAsistencia = rol === "ADMIN" || rol === "OPERADOR_AGENDA" || rol === "RECEPCION" || (rol === "INSTRUCTOR" && cita.agenda_id === "PRIMERA_VEZ");
-  const puedeFotos = rol === "ADMIN" || rol === "OPERADOR_AGENDA" || rol === "RECEPCION" || (rol === "INSTRUCTOR" && cita.agenda_id === "PRIMERA_VEZ");
+  const abierta = cita.fecha >= fechaHoy();
+  const esAdmin = rol === "ADMIN";
+  const instructor = abierta && (rol === "INSTRUCTOR" || rol === "ADMIN");
+  const puedeMover = abierta && (rol === "ADMIN" || rol === "OPERADOR_AGENDA");
+  const puedeAsistencia = abierta && (rol === "ADMIN" || rol === "OPERADOR_AGENDA" || rol === "RECEPCION" || (rol === "INSTRUCTOR" && cita.agenda_id === "PRIMERA_VEZ"));
+  const puedeFotos = abierta && (rol === "ADMIN" || rol === "OPERADOR_AGENDA" || rol === "RECEPCION" || (rol === "INSTRUCTOR" && cita.agenda_id === "PRIMERA_VEZ"));
+  const puedeVerDocs = rol === "ADMIN" || rol === "OPERADOR_AGENDA" || rol === "RECEPCION" || (rol === "INSTRUCTOR" && cita.agenda_id === "PRIMERA_VEZ");
   const requeridos = ficha.requeridos ?? [];
   const faltantes = ficha.faltantes ?? [];
   const vigentes = ficha.documentos.filter((doc) => doc.vigente === 1);
@@ -220,22 +223,36 @@ export function CitaDetalle() {
                 const subida = subidas[tipo];
                 return (
                   <li key={tipo} className={`grid overflow-hidden rounded-xl border ${doc ? "border-[#bfe3cd]" : "border-[#f1d3a6]"} bg-white`}>
-                    <button
-                      type="button"
-                      disabled={!puedeFotos || subida?.estado === "subiendo"}
-                      onClick={() => abrirCamara(tipo)}
-                      aria-label={`${doc ? "Reemplazar" : "Fotografiar"} ${NOMBRE_DOC[tipo] ?? tipo}`}
-                      className="relative grid aspect-[85.6/54] w-full place-items-center bg-paper disabled:cursor-default"
-                    >
-                      {doc ? (
-                        <img src={`/api/documentos/${doc.id}/contenido`} alt={NOMBRE_DOC[tipo] ?? tipo} className="absolute inset-0 h-full w-full object-cover" />
-                      ) : (
-                        <Camera size={30} className="text-[#9a5b00]" aria-hidden />
-                      )}
-                      {subida?.estado === "subiendo" ? <span className="absolute inset-0 grid place-items-center bg-white/70 text-sm font-semibold">Subiendo…</span> : null}
-                      <span className={`absolute right-1.5 top-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-sm ${doc ? "bg-[#e5f6ec] text-[#146c43]" : "bg-[#fff1dc] text-[#9a5b00]"}`}>{doc ? "Listo" : "Falta"}</span>
-                    </button>
-                    <p className="truncate px-2.5 py-2 text-sm font-semibold">{NOMBRE_DOC[tipo] ?? tipo}</p>
+                    {puedeFotos ? (
+                      <button
+                        type="button"
+                        disabled={subida?.estado === "subiendo"}
+                        onClick={() => abrirCamara(tipo)}
+                        aria-label={`${doc ? "Reemplazar" : "Fotografiar"} ${NOMBRE_DOC[tipo] ?? tipo}`}
+                        className="relative grid aspect-[85.6/54] w-full place-items-center bg-paper disabled:cursor-default"
+                      >
+                        {doc ? (
+                          <VistaDocumento id={doc.id} alt={NOMBRE_DOC[tipo] ?? tipo} className="absolute inset-0 h-full w-full object-cover" />
+                        ) : (
+                          <Camera size={30} className="text-[#9a5b00]" aria-hidden />
+                        )}
+                        {subida?.estado === "subiendo" ? <span className="absolute inset-0 grid place-items-center bg-white/70 text-sm font-semibold">Subiendo…</span> : null}
+                        <span className={`absolute right-1.5 top-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-sm ${doc ? "bg-[#e5f6ec] text-[#146c43]" : "bg-[#fff1dc] text-[#9a5b00]"}`}>{doc ? "Listo" : "Falta"}</span>
+                      </button>
+                    ) : (
+                      <div className="relative grid aspect-[85.6/54] w-full place-items-center bg-paper">
+                        {doc ? (
+                          <VistaDocumento id={doc.id} alt={NOMBRE_DOC[tipo] ?? tipo} className="absolute inset-0 h-full w-full object-cover" />
+                        ) : (
+                          <ImageOff size={28} className="text-muted" aria-hidden />
+                        )}
+                        <span className={`absolute right-1.5 top-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-sm ${doc ? "bg-[#e5f6ec] text-[#146c43]" : "bg-[#eef1f5] text-muted"}`}>{doc ? "Listo" : "Sin foto"}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+                      <p className="truncate text-sm font-semibold">{NOMBRE_DOC[tipo] ?? tipo}</p>
+                      {doc && esAdmin ? <Descargar id={doc.id} nombre={NOMBRE_DOC[tipo] ?? tipo} /> : null}
+                    </div>
                     {subida?.estado === "error" ? (
                       <div className="flex items-center justify-between gap-2 border-t border-line px-2.5 py-2">
                         <span role="alert" className="min-w-0 truncate text-xs font-semibold text-alert">{subida.mensaje}</span>
@@ -317,16 +334,16 @@ export function CitaDetalle() {
       </section>
 
       <aside className="grid content-start gap-4">
-        {puedeFotos && requeridos.length > 0 ? (
+        {puedeVerDocs && requeridos.length > 0 && (puedeFotos || extras.length > 0) ? (
           <section className="superficie grid gap-2 p-4">
             <h2 className="text-sm font-semibold">Otros documentos</h2>
-            <div className="grid grid-cols-2 gap-2">
+            {puedeFotos ? <div className="grid grid-cols-2 gap-2">
               {EXTRAS.map(([tipo, etiqueta]) => (
                 <button key={tipo} type="button" className="flex h-11 items-center justify-center gap-1.5 rounded-lg border border-line text-sm font-semibold hover:bg-paper" onClick={() => abrirCamara(tipo)}>
                   <Camera size={16} aria-hidden /> {etiqueta}
                 </button>
               ))}
-            </div>
+            </div> : null}
             {EXTRAS.map(([tipo]) => subidas[tipo]?.estado === "error" ? (
               <div key={tipo} className="flex items-center justify-between gap-2">
                 <span role="alert" className="text-xs font-semibold text-alert">{(subidas[tipo] as { mensaje: string }).mensaje}</span>
@@ -337,8 +354,11 @@ export function CitaDetalle() {
               <ul className="grid grid-cols-2 gap-2">
                 {extras.map((doc) => (
                   <li key={doc.id}>
-                    <img src={`/api/documentos/${doc.id}/contenido`} alt={NOMBRE_DOC[doc.tipo] ?? doc.tipo} className="aspect-[4/3] w-full rounded-lg border border-line object-cover" />
-                    <p className="mt-0.5 truncate text-xs text-muted">{NOMBRE_DOC[doc.tipo] ?? doc.tipo}{doc.pagina > 1 ? ` ${doc.pagina}` : ""}</p>
+                    <VistaDocumento id={doc.id} alt={NOMBRE_DOC[doc.tipo] ?? doc.tipo} className="aspect-[4/3] w-full rounded-lg border border-line object-cover" />
+                    <div className="mt-0.5 flex items-center justify-between gap-1">
+                      <p className="truncate text-xs text-muted">{NOMBRE_DOC[doc.tipo] ?? doc.tipo}{doc.pagina > 1 ? ` ${doc.pagina}` : ""}</p>
+                      {esAdmin ? <Descargar id={doc.id} nombre={NOMBRE_DOC[doc.tipo] ?? doc.tipo} /> : null}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -411,4 +431,34 @@ function clasesDe(valor: string | undefined): string {
 function csrf(): string {
   const par = document.cookie.split("; ").find((item) => item.startsWith("lic_csrf="));
   return par ? decodeURIComponent(par.slice("lic_csrf=".length)) : "";
+}
+
+/** Solo vista: sin arrastrar, sin menú contextual y sin guardar con pulsación larga. */
+function VistaDocumento({ id, alt, className }: { id: string; alt: string; className: string }) {
+  return (
+    <img
+      src={`/api/documentos/${id}/contenido`}
+      alt={alt}
+      draggable={false}
+      onContextMenu={(evento) => evento.preventDefault()}
+      onDragStart={(evento) => evento.preventDefault()}
+      referrerPolicy="same-origin"
+      className={`${className} doc-vista select-none`}
+    />
+  );
+}
+
+function Descargar({ id, nombre }: { id: string; nombre: string }) {
+  return (
+    <a
+      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-paper hover:text-ink"
+      href={`/api/documentos/${id}/contenido?descargar=1`}
+      download
+      title={`Descargar ${nombre}`}
+      aria-label={`Descargar ${nombre}`}
+      onClick={(evento) => evento.stopPropagation()}
+    >
+      <Download size={15} aria-hidden />
+    </a>
+  );
 }

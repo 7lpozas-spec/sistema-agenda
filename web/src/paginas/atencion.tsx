@@ -233,7 +233,7 @@ export function Atencion() {
         <h1 className="text-xl font-semibold tracking-tight">Atención del día</h1>
         <span className="text-sm text-muted tabular-nums">{textoFecha(fecha)}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {esAdmin ? <div className="w-40"><Fecha id="fecha-atencion" etiqueta="Fecha" valor={fecha} alCambiar={(valor) => setFecha(valor || hoy)} laborables={[1, 2, 3, 4, 5, 6, 7]} /></div> : null}
+          <div className="w-40"><Fecha id="fecha-atencion" etiqueta="Fecha" valor={fecha} alCambiar={(valor) => setFecha(valor || hoy)} laborables={[1, 2, 3, 4, 5, 6, 7]} /></div>
           {puedeCerrar && esHoy ? (
             <button type="button" className={`hidden h-9 rounded-lg px-3 text-sm font-semibold md:inline-flex md:items-center ${confirmarCierre ? "bg-alert text-white" : "border border-line bg-white text-ink hover:bg-paper"}`} onClick={cerrarJornada} disabled={ocupado === "cierre"}>
               {confirmarCierre ? `Confirmar: ${conteo.sinMarcar} sin marcar → No asistió` : "Cerrar jornada"}
@@ -292,9 +292,9 @@ export function Atencion() {
       {vista === "sin-hora" && esHoy ? <RegistroSinHora inputRef={rutNuevo} onRegistrado={(id) => { setElegida(id); cargar(); }} /> : null}
 
       {vista === "citas" ? (
-        <TablaCitas citas={citas} fecha={fecha} ahora={ahora} elegida={elegida} onElegir={setElegida} ocupado={ocupado} editable={esHoy || esAdmin} marcar={marcar} atender={atender} cargada={Boolean(lista)} />
+        <TablaCitas citas={citas} fecha={fecha} ahora={ahora} elegida={elegida} onElegir={setElegida} ocupado={ocupado} editable={esHoy} marcar={marcar} atender={atender} cargada={Boolean(lista)} />
       ) : (
-        <TablaSinHora filas={atenciones} ahora={ahora} elegida={elegida} onElegir={setElegida} ocupado={ocupado} editable={esHoy || esAdmin} cambiar={estadoSinHora} cargada={Boolean(meson)} />
+        <TablaSinHora filas={atenciones} ahora={ahora} elegida={elegida} onElegir={setElegida} ocupado={ocupado} editable={esHoy} cambiar={estadoSinHora} cargada={Boolean(meson)} />
       )}
       <Ayuda abierta={atajos.abierta} ayuda={ayuda} onCerrar={atajos.cerrar} />
     </section>
@@ -368,6 +368,7 @@ function TablaCitas({ citas, fecha, ahora, elegida, onElegir, ocupado, editable,
 }) {
   if (!cargada) return <div className="superficie h-64 animate-pulse" aria-hidden />;
   if (citas.length === 0) return <div className="superficie px-4 py-8 text-center text-sm text-muted">Sin citas</div>;
+  const fechaAbierta = fecha >= fechaHoy();
   return (
     <>
     <ul className="superficie divide-y divide-[#eef2f7] overflow-hidden md:hidden" aria-label="Citas del día">
@@ -386,7 +387,7 @@ function TablaCitas({ citas, fecha, ahora, elegida, onElegir, ocupado, editable,
                 </span>
               </span>
             </Link>
-            {faltan ? (
+            {faltan && fechaAbierta ? (
               <Link to={`/citas/${cita.id}`} aria-label={`Fotografiar documentos de ${cita.nombre}`} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#fff1dc] text-[#9a5b00]"><Camera size={20} aria-hidden /></Link>
             ) : editable && cita.estado === "AGENDADA" ? (
               <button type="button" disabled={Boolean(ocupado)} className="h-11 shrink-0 rounded-lg bg-sky px-3 text-sm font-semibold text-white" onClick={() => marcar(cita.id, "ASISTIO")}>Llegó</button>
@@ -455,7 +456,7 @@ function TablaCitas({ citas, fecha, ahora, elegida, onElegir, ocupado, editable,
                       ) : null}
                       {editable && llego && !cita.atencion_at ? <Accion tono="exito" disabled={Boolean(ocupado)} onClick={() => atender(cita.id)}>{clave("ATENDIDO") ? "…" : "Atendido"}</Accion> : null}
                       {editable && cita.estado !== "AGENDADA" && !cita.atencion_at ? <Accion titulo="Deshacer" disabled={Boolean(ocupado)} onClick={() => marcar(cita.id, "AGENDADA")}><Undo2 size={15} aria-hidden /></Accion> : null}
-                      {cita.docs_requeridos > 0 && cita.docs_cargados < cita.docs_requeridos ? (
+                      {fechaAbierta && cita.docs_requeridos > 0 && cita.docs_cargados < cita.docs_requeridos ? (
                         <Link className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-[#fff1dc] text-[#9a5b00] hover:bg-[#ffe6c2]" title="Fotografiar documentos" aria-label="Fotografiar documentos" to={`/citas/${cita.id}`} onClick={(e) => e.stopPropagation()}><Camera size={15} aria-hidden /></Link>
                       ) : (
                         <a className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-paper hover:text-ink" title="Comprobante" aria-label="Comprobante" href={`/api/citas/${cita.id}/comprobante.pdf`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}><Printer size={15} aria-hidden /></a>

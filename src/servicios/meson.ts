@@ -175,6 +175,7 @@ export async function cambiarEstadoAtencion(
 ) {
   const actual = await atencionPorId(db, input.id);
   if (!actual) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa atención.");
+  if (actual.fecha < input.hoy) throw new ErrorApp(409, "FECHA_CERRADA", "Esa fecha ya pasó. Solo se puede consultar.");
   if (!input.esAdmin && actual.fecha !== input.hoy) throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo cambia las atenciones de hoy.");
   if (!transicionValida(actual.estado, input.estado)) throw new ErrorApp(409, "ESTADO_INVALIDO", "Ese cambio de estado no corresponde.");
   if (input.estado === "EN_ESPERA" && (actual.estado === "ATENDIDO" || actual.estado === "SE_RETIRO") && !input.esAdmin) {

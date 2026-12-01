@@ -3,6 +3,7 @@ export class ErrorApp extends Error {
     readonly status: number,
     readonly codigo: string,
     mensaje: string,
+    readonly cabeceras: Record<string, string> = {},
   ) {
     super(mensaje);
     this.name = "ErrorApp";

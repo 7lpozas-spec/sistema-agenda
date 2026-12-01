@@ -4,7 +4,6 @@ export interface EventoVivo {
   tipo: string;
   citaId?: string;
   agendaId?: string;
-  documentoId?: string;
   at: string;
 }
 

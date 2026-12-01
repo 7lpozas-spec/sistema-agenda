@@ -225,7 +225,7 @@ describe("cupos desde ahora en America/Santiago", () => {
     });
     expect(futura.status).toBe(201);
     const idFutura = (futura.json as { cita: { id: string } }).cita.id;
-    expect((await llamar(`/citas/${idFutura}`, { sesion: recepcion })).status).toBe(403);
+    expect((await llamar(`/citas/${idFutura}`, { sesion: recepcion })).status).toBe(200);
     expect((await llamar(`/citas/${idFutura}/asistencia`, { method: "POST", sesion: recepcion, body: { estado: "ASISTIO" } })).status).toBe(403);
     const panelRecepcion = await llamar(`/panel?desde=${local.fecha}&hasta=${local.fecha}`, { sesion: recepcion });
     expect((panelRecepcion.json as { vista: string }).vista).toBe("recepcion");
@@ -315,7 +315,12 @@ describe("cupos desde ahora en America/Santiago", () => {
     expect(pdf.headers.get("content-type")).toContain("pdf");
     expect(new TextDecoder().decode(pdf.binario).startsWith("%PDF")).toBe(true);
     const diaBloque = new Date(Date.UTC(Number(local.fecha.slice(0, 4)), Number(local.fecha.slice(5, 7)) - 1, Number(local.fecha.slice(8, 10)) + 6)).toISOString().slice(0, 10);
-    const diaLibre = new Date(Date.UTC(Number(local.fecha.slice(0, 4)), Number(local.fecha.slice(5, 7)) - 1, Number(local.fecha.slice(8, 10)) + 7)).toISOString().slice(0, 10);
+    let diaLibre = "";
+    for (let extra = 7; !diaLibre; extra += 1) {
+      const candidato = new Date(Date.UTC(Number(local.fecha.slice(0, 4)), Number(local.fecha.slice(5, 7)) - 1, Number(local.fecha.slice(8, 10)) + extra));
+      const feriado = await env.DB.prepare("SELECT 1 AS n FROM feriados WHERE fecha = ?").bind(candidato.toISOString().slice(0, 10)).first();
+      if (!feriado && candidato.getUTCDay() !== 0) diaLibre = candidato.toISOString().slice(0, 10);
+    }
     await cupo("GENERAL", diaBloque, "09:00", 0, 1);
     await cupo("GENERAL", diaLibre, "10:30", 0, 1);
     const bloqueada = await llamar("/citas", {
