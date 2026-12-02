@@ -184,7 +184,7 @@ function Marco() {
             >
               <Search size={14} />
               Secciones
-              <kbd className="rounded border border-white/20 px-1 text-[10px]">
+              <kbd className="rounded border border-white/20 px-1 txt-xs">
                 ⌘K
               </kbd>
             </button>
@@ -192,7 +192,7 @@ function Marco() {
               <span className="block text-sm font-medium">
                 {usuario.nombre}
               </span>
-              <span className="block text-[11px] text-white/60">
+              <span className="block txt-xs text-white/60">
                 {NOMBRE_ROL[usuario.rol]}
               </span>
             </span>
@@ -215,7 +215,7 @@ function Marco() {
         </div>
       </header>
       {abierto ? (
-        <div className="fixed inset-0 z-40 bg-[#1e283c] text-white lg:hidden">
+        <div className="fixed inset-0 z-40 bg-pine text-white lg:hidden">
           <div className="flex items-center justify-between px-4 py-3">
             <img
               src="/logo-recoleta-blanco.png"

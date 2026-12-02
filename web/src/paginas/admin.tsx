@@ -80,8 +80,8 @@ export function Admin() {
   if (usuario && usuario.rol !== "ADMIN") return <Aviso tono="info">Solo administración entra a esta sección.</Aviso>;
   return (
     <section className="grid gap-4">
-      <h1 className="text-xl font-semibold tracking-tight">Administración</h1>
-      <div className="flex flex-wrap gap-1 rounded-full bg-white p-1 shadow-sm" role="tablist" aria-label="Herramientas">
+      <h1 className="page-title">Administración</h1>
+      <div className="segmentado self-start justify-self-start" role="tablist" aria-label="Herramientas">
         {[
           ["parametros", "Parámetros"],
           ["horario", "Horario"],
@@ -92,7 +92,7 @@ export function Admin() {
           ["cupos", "Cupos"],
           ["auditoria", "Auditoría"],
         ].map(([id, texto]) => (
-          <button key={id} type="button" role="tab" aria-selected={seccion === id} className={`rounded-full px-3 py-1.5 text-sm transition-colors ${seccion === id ? "bg-[#1e283c] text-white" : "text-muted hover:text-ink"}`} onClick={() => setSeccion(id)}>
+          <button key={id} type="button" role="tab" aria-selected={seccion === id} onClick={() => setSeccion(id)}>
             {texto}
           </button>
         ))}
@@ -192,7 +192,7 @@ function Cuentas() {
         ))}
       </ul>
       <form onSubmit={crear} className="grid gap-3 border border-line bg-card p-4">
-        <h2 className="text-lg font-semibold">Nueva cuenta</h2>
+        <h2 className="txt-lg font-semibold">Nueva cuenta</h2>
         <Campo id="nombre-cuenta" etiqueta="Nombre"><input id="nombre-cuenta" className={claseCampo} value={nombre} onChange={(e) => setNombre(e.target.value)} required /></Campo>
         <Campo id="correo-cuenta" etiqueta="Correo"><input id="correo-cuenta" className={claseCampo} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></Campo>
         <Campo id="rol-cuenta" etiqueta="Rol">
@@ -229,7 +229,7 @@ function ClaveCuenta({ usuarios }: { usuarios: Usuario[] }) {
   }
   return (
     <form onSubmit={guardar} className="grid gap-3 border border-line bg-card p-4">
-      <h2 className="text-lg font-semibold">Nueva clave</h2>
+      <h2 className="txt-lg font-semibold">Nueva clave</h2>
       {error ? <Aviso>{error}</Aviso> : null}
       <Campo id="cuenta-clave" etiqueta="Cuenta">
         <select id="cuenta-clave" className={claseCampo} value={id} onChange={(e) => setId(e.target.value)}>
@@ -365,9 +365,9 @@ function Cierre() {
   }
   return (
     <form onSubmit={revisarDia} className="grid gap-3 border border-line p-3">
-      <h2 className="text-sm font-semibold">Cierre de día o bloque</h2>
+      <h2 className="txt-md font-semibold">Cierre de día o bloque</h2>
       {error ? <Aviso>{error}</Aviso> : null}
-      {aviso ? <p className="text-sm font-medium text-[#146c43]">{aviso}</p> : null}
+      {aviso ? <p className="text-sm font-medium text-ok">{aviso}</p> : null}
       <select className={claseCampo} value={agenda} onChange={(e) => setAgenda(e.target.value)} aria-label="Agenda del cierre">
         <option value="GENERAL">General</option>
         <option value="PRIMERA_VEZ">Primera vez</option>
@@ -377,7 +377,7 @@ function Cierre() {
       <Campo id="cierre-motivo" etiqueta="Motivo del día"><input id="cierre-motivo" className={claseCampo} value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Campo>
       <div className="flex flex-wrap gap-2">
         <Boton>Revisar día</Boton>
-        <button type="button" className="btn border border-line bg-white" onClick={() => void revisarBloque()}>Revisar bloque</button>
+        <button type="button" className="btn btn-secundario" onClick={() => void revisarBloque()}>Revisar bloque</button>
       </div>
       {revisado ? (
         <div className="grid gap-2">
@@ -386,8 +386,8 @@ function Cierre() {
             {sinCupo.map((fila) => <li key={fila.id} className="text-alert">{fila.hora} {fila.nombre} · sin cupo</li>)}
           </ul>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn bg-sky text-white" onClick={() => void confirmar()}>Confirmar cierre</button>
-            <button type="button" className="btn border border-line bg-white" onClick={descartar}>Cancelar</button>
+            <button type="button" className="btn btn-primario" onClick={() => void confirmar()}>Confirmar cierre</button>
+            <button type="button" className="btn btn-secundario" onClick={descartar}>Cancelar</button>
           </div>
         </div>
       ) : null}
@@ -535,24 +535,24 @@ function Auditoria() {
   if (!eventos) return <Cargando texto="Leyendo la auditoría…" />;
   if (eventos.length === 0) return <Vacio texto="Todavía no hay movimientos." />;
   return (
-    <div className="overflow-x-auto border border-line bg-card">
-      <table className="w-full min-w-[36rem] text-left text-sm">
+    <div className="tabla-marco">
+      <table className="tabla min-w-[36rem]">
         <caption className="sr-only">Últimos movimientos</caption>
-        <thead className="bg-paper">
+        <thead>
           <tr>
-            <th scope="col" className="px-3 py-2">Cuándo</th>
-            <th scope="col" className="px-3 py-2">Quién</th>
-            <th scope="col" className="px-3 py-2">Acción</th>
-            <th scope="col" className="px-3 py-2">Cambio</th>
+            <th scope="col" >Cuándo</th>
+            <th scope="col" >Quién</th>
+            <th scope="col" >Acción</th>
+            <th scope="col" >Cambio</th>
           </tr>
         </thead>
         <tbody>
           {eventos.map((evento) => (
-            <tr key={evento.id} className="border-t border-line">
-              <td className="px-3 py-2">{evento.at.slice(0, 16).replace("T", " ")}</td>
-              <td className="px-3 py-2">{evento.usuario ?? "sistema"}</td>
-              <td className="px-3 py-2">{evento.accion} · {evento.entidad}</td>
-              <td className="px-3 py-2">{textoCambio(evento)}</td>
+            <tr key={evento.id}>
+              <td>{evento.at.slice(0, 16).replace("T", " ")}</td>
+              <td>{evento.usuario ?? "sistema"}</td>
+              <td>{evento.accion} · {evento.entidad}</td>
+              <td>{textoCambio(evento)}</td>
             </tr>
           ))}
         </tbody>
@@ -617,11 +617,11 @@ function ServiciosMeson() {
       {!filas ? <Cargando texto="Cargando servicios…" /> : null}
       {filas && filas.length === 0 ? <Vacio texto="Sin servicios" /> : null}
       {filas && filas.length > 0 ? (
-        <div className="overflow-hidden rounded-lg border border-line">
-          <table className="w-full text-left text-sm">
+        <div className="tabla-marco">
+          <table className="tabla">
             <caption className="sr-only">Servicios del mesón</caption>
-            <thead className="bg-paper text-[11px] uppercase tracking-wide text-muted">
-              <tr><th className="w-20 px-3 py-2">Orden</th><th className="px-3 py-2">Servicio</th><th className="w-28 px-3 py-2">Estado</th><th className="w-48 px-3 py-2 text-right"><span className="sr-only">Acciones</span></th></tr>
+            <thead>
+              <tr><th className="w-20">Orden</th><th>Servicio</th><th className="w-28">Estado</th><th className="w-48 text-right"><span className="sr-only">Acciones</span></th></tr>
             </thead>
             <tbody>
               {filas.map((fila) => {
@@ -629,7 +629,7 @@ function ServiciosMeson() {
                 const enEdicion = editando[fila.id] !== undefined;
                 return (
                   <tr key={fila.id} className={`border-t border-line ${fila.activo ? "" : "text-muted"}`}>
-                    <td className="px-3 py-1.5">
+                    <td>
                       {fila.activo ? (
                         <span className="flex gap-1">
                           <button type="button" aria-label={`Subir ${fila.nombre}`} disabled={indice <= 0} className="h-7 w-7 rounded border border-line disabled:opacity-30" onClick={() => void mover(indice, -1)}>↑</button>
@@ -637,20 +637,20 @@ function ServiciosMeson() {
                         </span>
                       ) : null}
                     </td>
-                    <td className="px-3 py-1.5">
+                    <td>
                       {enEdicion ? (
                         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void guardar(fila.id, { nombre: editando[fila.id] }); }}>
                           <label className="sr-only" htmlFor={`srv-${fila.id}`}>Nombre</label>
                           <input id={`srv-${fila.id}`} className={claseCampo} value={editando[fila.id]} autoFocus onChange={(e) => setEditando((prev) => ({ ...prev, [fila.id]: e.target.value }))} />
-                          <button type="submit" className="btn bg-pine text-white">Guardar</button>
-                          <button type="button" className="btn border border-line bg-white" onClick={() => setEditando((prev) => { const copia = { ...prev }; delete copia[fila.id]; return copia; })}>Cancelar</button>
+                          <button type="submit" className="btn btn-oscuro">Guardar</button>
+                          <button type="button" className="btn btn-secundario" onClick={() => setEditando((prev) => { const copia = { ...prev }; delete copia[fila.id]; return copia; })}>Cancelar</button>
                         </form>
                       ) : fila.nombre}
                     </td>
-                    <td className="px-3 py-1.5"><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${fila.activo ? "bg-[#e5f6ec] text-[#146c43]" : "bg-[#eef1f5] text-[#586a80]"}`}>{fila.activo ? "Activo" : "Inactivo"}</span></td>
-                    <td className="px-3 py-1.5 text-right">
-                      {!enEdicion ? <button type="button" className="mr-1 rounded-md border border-line px-2.5 py-1 text-[13px] font-semibold hover:bg-paper" onClick={() => setEditando((prev) => ({ ...prev, [fila.id]: fila.nombre }))}>Editar</button> : null}
-                      <button type="button" className="rounded-md border border-line px-2.5 py-1 text-[13px] font-semibold hover:bg-paper" onClick={() => void guardar(fila.id, { activo: fila.activo !== 1 })}>{fila.activo ? "Desactivar" : "Activar"}</button>
+                    <td><span className={`badge ${fila.activo ? "badge-ok" : "badge-neutro"}`}>{fila.activo ? "Activo" : "Inactivo"}</span></td>
+                    <td className="text-right">
+                      {!enEdicion ? <button type="button" className="mr-1 rounded-md border border-line px-2.5 py-1 text-sm font-semibold hover:bg-paper" onClick={() => setEditando((prev) => ({ ...prev, [fila.id]: fila.nombre }))}>Editar</button> : null}
+                      <button type="button" className="rounded-md border border-line px-2.5 py-1 text-sm font-semibold hover:bg-paper" onClick={() => void guardar(fila.id, { activo: fila.activo !== 1 })}>{fila.activo ? "Desactivar" : "Activar"}</button>
                     </td>
                   </tr>
                 );

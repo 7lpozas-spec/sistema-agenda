@@ -8,7 +8,7 @@ import { Aviso, Docs, Esqueleto } from "../ui";
 import { useVivoAgrupado } from "../vivo";
 
 interface Hueco { fecha: string; hora: string; libres: number }
-interface DiaMes { agenda: string; fecha: string; libres: number; ocupados?: number; atendidas?: number; feriado?: boolean }
+interface DiaMes { agenda: string; fecha: string; libres: number; ocupados?: number; atendidas?: number; feriado?: boolean; restante?: number }
 interface Kpis {
   total: number; asistieron: number; noAsistieron: number; atrasados: number; canceladas: number; tasa: number | null;
   anterior: { total: number; asistieron: number; noAsistieron: number; atrasados: number; canceladas: number; tasa: number | null };
@@ -69,22 +69,22 @@ export function Inicio() {
   return (
     <section className="grid gap-3">
       <header className="flex flex-wrap items-end gap-3">
-        <h1 className="mr-auto text-xl font-semibold tracking-tight">Dashboard</h1>
+        <h1 className="page-title mr-auto">Dashboard</h1>
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); cargar(); }}>
           <div className="w-36"><Fecha id="dash-desde" etiqueta="Desde" valor={desde} alCambiar={setDesde} laborables={panel?.mes.laborables} /></div>
           <div className="w-36"><Fecha id="dash-hasta" etiqueta="Hasta" valor={hasta} alCambiar={setHasta} laborables={panel?.mes.laborables} /></div>
-          <button className="h-10 rounded-lg border border-line bg-white px-3 text-sm font-medium hover:bg-paper" type="submit">Filtrar</button>
+          <button className="btn btn-secundario" type="submit">Filtrar</button>
         </form>
         {panel?.exportar || vista === "admin" ? (
           <div className="flex gap-1.5">
             {panel?.exportar ? (
               <>
-                <a className="h-10 rounded-lg border border-line bg-white px-3 text-sm font-medium leading-10 hover:bg-paper" href={`/api/export/estadisticas.csv?${qs}`} aria-label="Descargar CSV">CSV</a>
-                <a className="h-10 rounded-lg bg-pine px-3 text-sm font-semibold leading-10 text-white" href={`/api/export/estadisticas.xlsx?${qs}`} aria-label="Descargar Excel">Excel</a>
-                <a className="h-10 rounded-lg border border-line bg-white px-3 text-sm font-medium leading-10 hover:bg-paper" href={`/api/export/reporte-diario.pdf?fecha=${hoy}${exportAgenda ? `&agenda=${exportAgenda}` : ""}`} aria-label="Descargar PDF">PDF</a>
+                <a className="btn btn-secundario" href={`/api/export/estadisticas.csv?${qs}`} aria-label="Descargar CSV">CSV</a>
+                <a className="btn btn-oscuro" href={`/api/export/estadisticas.xlsx?${qs}`} aria-label="Descargar Excel">Excel</a>
+                <a className="btn btn-secundario" href={`/api/export/reporte-diario.pdf?fecha=${hoy}${exportAgenda ? `&agenda=${exportAgenda}` : ""}`} aria-label="Descargar PDF">PDF</a>
               </>
             ) : null}
-            {vista === "admin" ? <a className="h-10 rounded-lg border border-line bg-white px-3 text-sm font-medium leading-10 hover:bg-paper" href={`/api/export/meson.csv?${new URLSearchParams({ desde, hasta })}`} aria-label="Descargar mesón CSV">Mesón CSV</a> : null}
+            {vista === "admin" ? <a className="btn btn-secundario" href={`/api/export/meson.csv?${new URLSearchParams({ desde, hasta })}`} aria-label="Descargar mesón CSV">Mesón CSV</a> : null}
           </div>
         ) : null}
       </header>
@@ -94,7 +94,7 @@ export function Inicio() {
       {panel && (vista === "operador" || vista === "admin") ? <Oficina panel={panel} admin={vista === "admin"} /> : null}
       {panel?.kpis ? (
         <div className="grid gap-1.5">
-          {vista === "instructor" ? null : <h2 className="text-sm font-semibold">Período</h2>}
+          {vista === "instructor" ? null : <h2 className="txt-md font-semibold">Período</h2>}
           <KpiFila kpis={panel.kpis} docs={vista === "instructor" ? panel.hoy.docsPendientes : undefined} destino="/agenda/primera_vez" />
         </div>
       ) : null}
@@ -127,7 +127,7 @@ function Oficina({ panel, admin }: { panel: Panel; admin: boolean }) {
     <div className="grid gap-3">
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.9fr)]">
         <article className="superficie px-4 py-3">
-          <h2 className="mb-2 text-sm font-semibold">Hoy</h2>
+          <h2 className="mb-2 txt-md font-semibold">Hoy</h2>
           <div className="grid grid-cols-4 gap-2 text-center">
             <Cifra etiqueta="Citados" valor={panel.hoy.citados} grande />
             <Cifra etiqueta="Llegaron" valor={panel.hoy.llegaron} grande />
@@ -136,7 +136,7 @@ function Oficina({ panel, admin }: { panel: Panel; admin: boolean }) {
           </div>
         </article>
         <article className="superficie px-4 py-3">
-          <h2 className="mb-2 text-sm font-semibold">Próxima cita</h2>
+          <h2 className="mb-2 txt-md font-semibold">Próxima cita</h2>
           {proxima ? (
             <Link className="block min-w-0 rounded-lg hover:bg-paper" to={`/citas/${proxima.id}`}>
               <span className="flex items-baseline gap-3">
@@ -167,7 +167,7 @@ function Pendientes({ docs, examen }: { docs: number; examen: boolean }) {
   useVivoAgrupado(cargar);
   return (
     <article className="superficie px-4 py-3">
-      <h2 className="mb-2 text-sm font-semibold">Pendientes</h2>
+      <h2 className="mb-2 txt-md font-semibold">Pendientes</h2>
       <div className={`grid gap-2 text-center ${examen ? "grid-cols-2" : ""}`}>
         <Link to="/atencion" className="rounded-lg hover:bg-paper"><Cifra etiqueta="Documentos incompletos" valor={docs} grande tono={docs > 0 ? "aviso" : undefined} /></Link>
         {examen ? <Link to="/agenda/primera_vez" className="rounded-lg hover:bg-paper"><Cifra etiqueta="Examen por agendar" valor={pendientesExamen ?? "—"} grande tono={(pendientesExamen ?? 0) > 0 ? "aviso" : undefined} /></Link> : null}
@@ -218,7 +218,7 @@ function Instructor({ panel }: { panel: Panel }) {
     <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <article className="superficie flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Siguiente hoy</p>
+          <p className="txt-xs font-semibold uppercase tracking-wide text-muted">Siguiente hoy</p>
           {panel.hoy.proxima ? (
             <Link className="flex items-baseline gap-3" to={`/citas/${panel.hoy.proxima.id}`}>
               <span className="text-2xl font-semibold tabular-nums">{panel.hoy.proxima.hora}</span>
@@ -233,7 +233,7 @@ function Instructor({ panel }: { panel: Panel }) {
           <Cifra etiqueta="Llegaron" valor={panel.hoy.llegaron} />
           <Cifra etiqueta="Inasistencias" valor={panel.hoy.inasistencias} />
         </div>
-        <Link className="btn border border-line bg-white" to="/agenda/primera_vez">Abrir día</Link>
+        <Link className="btn btn-secundario" to="/agenda/primera_vez">Abrir día</Link>
       </article>
       {hueco ? <Tarjeta agenda="primera_vez" nombre="Próximo cupo" hueco={hueco} puedeAgendar={false} /> : null}
     </div>
@@ -241,11 +241,11 @@ function Instructor({ panel }: { panel: Panel }) {
 }
 
 function Cifra({ etiqueta, valor, grande, tono }: { etiqueta: string; valor: number | string; grande?: boolean; tono?: "aviso" | "alerta" }) {
-  const color = tono === "alerta" ? "text-alert" : tono === "aviso" ? "text-[#9a5b00]" : "";
+  const color = tono === "alerta" ? "text-alert" : tono === "aviso" ? "text-warn" : "";
   return (
     <div>
       <p className={`${grande ? "text-2xl" : "text-lg"} font-semibold tabular-nums ${color}`}>{valor}</p>
-      <p className="text-[11px] text-muted">{etiqueta}</p>
+      <p className="txt-xs text-muted">{etiqueta}</p>
     </div>
   );
 }
@@ -275,8 +275,8 @@ function Recepcion({ panel }: { panel: PanelConMeson }) {
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <article className="superficie p-3">
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Hoy por hora</h2>
-            <p className="flex gap-3 text-[11px] text-muted"><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-sky" />Llegaron</span><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-[#c7d5f6]" />Citados</span><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-[#f0b45a]" />Sin hora</span></p>
+            <h2 className="txt-md font-semibold">Hoy por hora</h2>
+            <p className="flex gap-3 txt-xs text-muted"><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-sky" />Llegaron</span><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-sky/25" />Citados</span><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-sm bg-warn/60" />Sin hora</span></p>
           </div>
           {porHora.length === 0 ? <p className="py-4 text-sm text-muted">Sin datos</p> : (
             <ul className="grid gap-1">
@@ -284,10 +284,10 @@ function Recepcion({ panel }: { panel: PanelConMeson }) {
                 <li key={fila.hora} className="grid grid-cols-[3rem_minmax(0,1fr)_4.5rem] items-center gap-2 text-xs">
                   <span className="tabular-nums text-muted">{fila.hora}</span>
                   <span className="flex h-3 overflow-hidden rounded bg-paper">
-                    <span className="relative h-full bg-[#c7d5f6]" style={{ width: `${(fila.citados / maximo) * 100}%` }}>
+                    <span className="relative h-full bg-sky/25" style={{ width: `${(fila.citados / maximo) * 100}%` }}>
                       <span className="absolute inset-y-0 left-0 bg-sky" style={{ width: fila.citados ? `${(fila.llegaron / fila.citados) * 100}%` : 0 }} />
                     </span>
-                    <span className="h-full bg-[#f0b45a]" style={{ width: `${(fila.sinHora / maximo) * 100}%` }} />
+                    <span className="h-full bg-warn/60" style={{ width: `${(fila.sinHora / maximo) * 100}%` }} />
                   </span>
                   <span className="text-right tabular-nums">{fila.llegaron}/{fila.citados}{fila.sinHora ? ` +${fila.sinHora}` : ""}</span>
                 </li>
@@ -297,7 +297,7 @@ function Recepcion({ panel }: { panel: PanelConMeson }) {
         </article>
         <article className="superficie p-3">
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Sin hora hoy</h2>
+            <h2 className="txt-md font-semibold">Sin hora hoy</h2>
             <Link className="text-xs font-semibold text-sky" to="/atencion?vista=sin-hora">Abrir</Link>
           </div>
           <div className="mb-2 grid grid-cols-4 gap-2 text-center">
@@ -309,7 +309,7 @@ function Recepcion({ panel }: { panel: PanelConMeson }) {
           <Barras filas={(meson?.porServicio ?? []).map((f) => [f.servicio, f.n])} />
         </article>
         <article className="superficie p-3">
-          <h2 className="mb-2 text-sm font-semibold">Período</h2>
+          <h2 className="mb-2 txt-md font-semibold">Período</h2>
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
             <dt className="text-muted">Llegaron</dt><dd className="text-right tabular-nums">{panel.periodo.llegaron} <Delta actual={panel.periodo.llegaron} antes={panel.periodo.anterior.llegaron} /></dd>
             <dt className="text-muted">Atrasos</dt><dd className="text-right tabular-nums">{panel.periodo.atrasados} <Delta actual={panel.periodo.atrasados} antes={panel.periodo.anterior.atrasados} subeEsBueno={false} /></dd>
@@ -318,7 +318,7 @@ function Recepcion({ panel }: { panel: PanelConMeson }) {
             <dt className="text-muted">Sin hora</dt><dd className="text-right tabular-nums">{periodoMeson?.total ?? 0}</dd>
             <dt className="text-muted">Espera sin hora</dt><dd className="text-right tabular-nums">{periodoMeson?.esperaMin !== null && periodoMeson?.esperaMin !== undefined ? `${periodoMeson.esperaMin} min` : "—"}</dd>
           </dl>
-          <h3 className="mb-1 mt-3 text-[11px] font-semibold uppercase tracking-wide text-muted">Próximos días</h3>
+          <h3 className="mb-1 mt-3 txt-xs font-semibold uppercase tracking-wide text-muted">Próximos días</h3>
           <ul className="grid gap-0.5 text-sm">
             {panel.proximosDias.length === 0 ? <li className="text-muted">Sin citas</li> : null}
             {[...panel.proximosDias].sort((a, b) => a.fecha.localeCompare(b.fecha)).map((fila) => <li key={fila.fecha} className="flex justify-between tabular-nums"><span>{textoFecha(fila.fecha).slice(0, 5)}</span><span>{fila.citados}</span></li>)}
@@ -334,17 +334,17 @@ function EquipoMeson({ filas, recientes }: { filas: ResumenMeson["porUsuario"]; 
   return (
     <div className="grid gap-3 lg:grid-cols-2">
       <article className="superficie overflow-hidden">
-        <h2 className="border-b border-line px-3 py-2 text-sm font-semibold">Registro sin hora por persona</h2>
-        <table className="w-full text-left text-sm">
-          <thead className="text-[11px] uppercase tracking-wide text-muted"><tr><th className="px-3 py-1.5">Quién</th><th className="px-3 py-1.5 text-right">Registró</th><th className="px-3 py-1.5 text-right">Atendió</th></tr></thead>
+        <h2 className="border-b border-line px-4 py-3 txt-md font-semibold">Registro sin hora por persona</h2>
+        <table className="tabla">
+          <thead><tr><th>Quién</th><th className="text-right">Registró</th><th className="text-right">Atendió</th></tr></thead>
           <tbody>
-            {filas.length === 0 ? <tr><td className="px-3 py-3 text-muted" colSpan={3}>Sin registros</td></tr> : null}
-            {filas.map((fila) => <tr key={fila.nombre} className="border-t border-line"><td className="px-3 py-1.5">{fila.nombre}</td><td className="px-3 py-1.5 text-right tabular-nums">{fila.registradas}</td><td className="px-3 py-1.5 text-right tabular-nums">{fila.atendidas}</td></tr>)}
+            {filas.length === 0 ? <tr><td className="text-muted" colSpan={3}>Sin registros</td></tr> : null}
+            {filas.map((fila) => <tr key={fila.nombre}><td>{fila.nombre}</td><td className="text-right tabular-nums">{fila.registradas}</td><td className="text-right tabular-nums">{fila.atendidas}</td></tr>)}
           </tbody>
         </table>
       </article>
       <article className="superficie overflow-hidden">
-        <h2 className="border-b border-line px-3 py-2 text-sm font-semibold">Últimos movimientos</h2>
+        <h2 className="border-b border-line px-4 py-3 txt-md font-semibold">Últimos movimientos</h2>
         <ul className="divide-y divide-line text-sm">
           {recientes.length === 0 ? <li className="px-3 py-3 text-muted">Sin registros</li> : null}
           {recientes.slice(0, 6).map((fila, i) => (
@@ -364,7 +364,7 @@ function MesonPeriodo({ meson }: { meson: ResumenMeson }) {
     <article className="superficie grid gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Mesón sin hora</h2>
+          <h2 className="txt-md font-semibold">Mesón sin hora</h2>
           <Link className="text-xs font-semibold text-sky" to="/atencion?vista=sin-hora">Abrir</Link>
         </div>
         <div className="grid grid-cols-4 gap-2 text-center">
@@ -374,8 +374,8 @@ function MesonPeriodo({ meson }: { meson: ResumenMeson }) {
           <Cifra etiqueta="Espera prom." valor={meson.esperaMin !== null ? `${meson.esperaMin}′` : "—"} />
         </div>
       </div>
-      <div><h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Por servicio</h3><Barras filas={meson.porServicio.map((f) => [f.servicio, f.n])} /></div>
-      <div><h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Por persona</h3>
+      <div><h3 className="mb-1.5 txt-xs font-semibold uppercase tracking-wide text-muted">Por servicio</h3><Barras filas={meson.porServicio.map((f) => [f.servicio, f.n])} /></div>
+      <div><h3 className="mb-1.5 txt-xs font-semibold uppercase tracking-wide text-muted">Por persona</h3>
         <ul className="grid gap-1 text-sm">
           {meson.porUsuario.length === 0 ? <li className="text-muted">Sin datos</li> : null}
           {meson.porUsuario.map((f) => <li key={f.nombre} className="flex justify-between gap-2"><span className="truncate">{f.nombre}</span><span className="tabular-nums text-muted">{f.registradas} reg. · {f.atendidas} at.</span></li>)}
@@ -393,7 +393,7 @@ function Barras({ filas }: { filas: [string, number][] }) {
       {filas.slice(0, 6).map(([nombre, n]) => (
         <li key={nombre} className="grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-2 text-xs">
           <span className="relative block h-5 overflow-hidden rounded bg-paper">
-            <span className="absolute inset-y-0 left-0 bg-[#fde7c4]" style={{ width: `${(n / max) * 100}%` }} />
+            <span className="absolute inset-y-0 left-0 bg-warn-bg" style={{ width: `${(n / max) * 100}%` }} />
             <span className="relative block truncate px-1.5 leading-5">{nombre}</span>
           </span>
           <span className="text-right font-semibold tabular-nums">{n}</span>
@@ -406,8 +406,8 @@ function Barras({ filas }: { filas: [string, number][] }) {
 function Kpi({ etiqueta, valor, detalle, tono }: { etiqueta: string; valor: number; detalle?: string; tono?: "aviso" }) {
   return (
     <div className="px-3 py-2">
-      <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-muted">{etiqueta}</p>
-      <p className="flex items-baseline gap-1.5"><span className={`text-xl font-semibold tabular-nums ${tono === "aviso" ? "text-[#9a5b00]" : ""}`}>{valor}</span>{detalle ? <span className="truncate text-[11px] text-muted">{detalle}</span> : null}</p>
+      <p className="truncate txt-xs font-semibold uppercase tracking-wide text-muted">{etiqueta}</p>
+      <p className="flex items-baseline gap-1.5"><span className={`text-xl font-semibold tabular-nums ${tono === "aviso" ? "text-warn" : ""}`}>{valor}</span>{detalle ? <span className="truncate txt-xs text-muted">{detalle}</span> : null}</p>
     </div>
   );
 }
@@ -418,7 +418,7 @@ function Tarjeta({ agenda, nombre, hueco, puedeAgendar }: { agenda: string; nomb
     <article className="superficie relative flex flex-wrap items-center gap-x-4 gap-y-2 overflow-hidden px-4 py-3 pl-5">
       <span className={`absolute inset-y-0 left-0 w-1 ${agenda === "primera_vez" ? "bg-[#0d5c38]" : "bg-sky"}`} aria-hidden />
       <div className="min-w-0">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{nombre} · próxima hora</p>
+        <p className="txt-xs font-semibold uppercase tracking-wide text-muted">{nombre} · próxima hora</p>
         <p className="flex items-baseline gap-2 tabular-nums">
           <span className="text-2xl font-semibold">{proxima ? textoFecha(proxima.fecha).slice(0, 5) : "—"}</span>
           <span className="text-lg font-semibold text-muted">{proxima ? proxima.hora : "Sin horas"}</span>
@@ -428,9 +428,9 @@ function Tarjeta({ agenda, nombre, hueco, puedeAgendar }: { agenda: string; nomb
       {puedeAgendar && proxima ? (
         <div className="ml-auto flex flex-wrap gap-1.5">
           {hueco.siguientes.map((item) => (
-            <Link key={`${item.fecha}-${item.hora}`} className="inline-flex h-9 items-center rounded-lg border border-line bg-white px-2.5 text-sm font-medium tabular-nums hover:bg-paper" to={`/citas/nueva?agenda=${agenda}&fecha=${item.fecha}&hora=${item.hora}`}>{item.fecha === proxima.fecha ? item.hora : `${textoFecha(item.fecha).slice(0, 5)} ${item.hora}`}</Link>
+            <Link key={`${item.fecha}-${item.hora}`} className="btn btn-secundario tabular-nums" to={`/citas/nueva?agenda=${agenda}&fecha=${item.fecha}&hora=${item.hora}`}>{item.fecha === proxima.fecha ? item.hora : `${textoFecha(item.fecha).slice(0, 5)} ${item.hora}`}</Link>
           ))}
-          <Link className="inline-flex h-9 items-center gap-1 rounded-lg bg-sky px-3 text-sm font-semibold text-white" to={`/citas/nueva?agenda=${agenda}&fecha=${proxima.fecha}&hora=${proxima.hora}`}>Agendar <ArrowUpRight size={15} aria-hidden /></Link>
+          <Link className="btn btn-primario" to={`/citas/nueva?agenda=${agenda}&fecha=${proxima.fecha}&hora=${proxima.hora}`}>Agendar <ArrowUpRight size={15} aria-hidden /></Link>
         </div>
       ) : null}
     </article>
@@ -450,13 +450,13 @@ function KpiFila({ kpis, docs, destino }: { kpis: Kpis; docs?: number; destino: 
     <div className={`superficie grid grid-cols-3 divide-line ${docs === undefined ? "sm:grid-cols-6" : "sm:grid-cols-7"} sm:divide-x`}>
       {docs === undefined ? null : (
         <Link to={destino} className="order-last px-3 py-2 hover:bg-paper">
-          <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-muted">Docs pendientes hoy</p>
-          <p className={`text-xl font-semibold tabular-nums ${docs > 0 ? "text-[#9a5b00]" : ""}`}>{docs}</p>
+          <p className="truncate txt-xs font-semibold uppercase tracking-wide text-muted">Docs pendientes hoy</p>
+          <p className={`text-xl font-semibold tabular-nums ${docs > 0 ? "text-warn" : ""}`}>{docs}</p>
         </Link>
       )}
       {filas.map(([etiqueta, valor, comparado, antes]) => (
         <article key={etiqueta} className="px-3 py-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{etiqueta}</p>
+          <p className="txt-xs font-semibold uppercase tracking-wide text-muted">{etiqueta}</p>
           <p className="flex items-baseline gap-2">
             <span className="text-xl font-semibold tabular-nums">{valor}</span>
             {typeof antes === "number" && typeof comparado === "number" ? <Delta actual={comparado} antes={antes} subeEsBueno={etiqueta !== "Inasistencias" && etiqueta !== "Atrasos" && etiqueta !== "Cancelaciones"} /> : null}
@@ -471,24 +471,24 @@ function Actividad({ panel }: { panel: Panel }) {
   return (
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
       <div className="superficie overflow-x-auto">
-        <h2 className="px-3 pt-3 text-sm font-semibold">Registro por persona</h2>
-        <table className="mt-1 w-full min-w-[36rem] text-left text-sm">
+        <h2 className="px-4 pt-4 txt-md font-semibold">Registro por persona</h2>
+        <table className="tabla min-w-[36rem]">
           <caption className="sr-only">Actividad de registro</caption>
           <thead>
-            <tr className="border-b border-line text-[11px] uppercase tracking-wide text-muted">
-              <th className="px-3 py-2">Quién</th><th className="px-3 py-2">Agenda</th><th className="px-3 py-2 text-right">Creadas</th><th className="px-3 py-2 text-right">Reagendadas</th><th className="px-3 py-2 text-right">Canceladas</th><th className="px-3 py-2 text-right">Asistencias</th>
+            <tr>
+              <th>Quién</th><th>Agenda</th><th className="text-right">Creadas</th><th className="text-right">Reagendadas</th><th className="text-right">Canceladas</th><th className="text-right">Asistencias</th>
             </tr>
           </thead>
           <tbody>
             {panel.actividad.filas.length === 0 ? <tr><td className="p-3 text-muted" colSpan={6}>Sin registros</td></tr> : null}
             {panel.actividad.filas.map((fila) => (
-              <tr key={`${fila.nombre}-${fila.agenda}`} className="border-b border-line last:border-0">
-                <td className="px-3 py-2">{fila.nombre}</td>
-                <td className="px-3 py-2">{fila.agenda === "PRIMERA_VEZ" ? "Primera vez" : "General"}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{fila.creadas} <Delta actual={fila.creadas} antes={fila.anterior.creadas} /></td>
-                <td className="px-3 py-2 text-right tabular-nums">{fila.reagendadas} <Delta actual={fila.reagendadas} antes={fila.anterior.reagendadas} /></td>
-                <td className="px-3 py-2 text-right tabular-nums">{fila.canceladas} <Delta actual={fila.canceladas} antes={fila.anterior.canceladas} subeEsBueno={false} /></td>
-                <td className="px-3 py-2 text-right tabular-nums">{fila.asistencias} <Delta actual={fila.asistencias} antes={fila.anterior.asistencias} /></td>
+              <tr key={`${fila.nombre}-${fila.agenda}`} className="last:border-0">
+                <td>{fila.nombre}</td>
+                <td>{fila.agenda === "PRIMERA_VEZ" ? "Primera vez" : "General"}</td>
+                <td className="text-right tabular-nums">{fila.creadas} <Delta actual={fila.creadas} antes={fila.anterior.creadas} /></td>
+                <td className="text-right tabular-nums">{fila.reagendadas} <Delta actual={fila.reagendadas} antes={fila.anterior.reagendadas} /></td>
+                <td className="text-right tabular-nums">{fila.canceladas} <Delta actual={fila.canceladas} antes={fila.anterior.canceladas} subeEsBueno={false} /></td>
+                <td className="text-right tabular-nums">{fila.asistencias} <Delta actual={fila.asistencias} antes={fila.anterior.asistencias} /></td>
               </tr>
             ))}
           </tbody>
@@ -521,7 +521,7 @@ function Relevantes({ panel }: { panel: Panel }) {
 function Lista({ titulo, filas }: { titulo: string; filas: string[][] }) {
   return (
     <article className="superficie p-3">
-      <h2 className="text-sm font-semibold">{titulo}</h2>
+      <h2 className="txt-md font-semibold">{titulo}</h2>
       <ul className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-1 text-sm">
         {filas.length === 0 ? <li className="text-muted">Sin datos</li> : null}
         {filas.map(([nombre, n], i) => <li key={`${nombre}-${i}`} className="flex justify-between gap-2"><span className="min-w-0 truncate" title={nombre}>{nombre}</span><span className="shrink-0 tabular-nums">{n}</span></li>)}
@@ -538,16 +538,16 @@ function Calendario({ nombre, ruta, mes, dias, laborables, feriados, onMes }: { 
   const nombreMes = new Intl.DateTimeFormat("es-CL", { month: "long", timeZone: "UTC" }).format(new Date(`${mes}-01T00:00:00Z`));
   const titulo = `${nombreMes.charAt(0).toUpperCase()}${nombreMes.slice(1)} ${mes.slice(0, 4)}`;
   return (
-    <article className="superficie p-3">
-      <div className="mb-2 flex items-center gap-2">
-        <h2 className="text-sm font-semibold">{nombre}</h2>
+    <article className="superficie p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <h2 className="txt-md font-semibold">{nombre}</h2>
         <span className="text-sm text-muted">{titulo}</span>
         <div className="ml-auto flex gap-1">
-          <button type="button" className="h-9 w-9 rounded-lg border border-line hover:bg-paper" aria-label="Mes anterior" onClick={() => onMes(-1)}>‹</button>
-          <button type="button" className="h-9 w-9 rounded-lg border border-line hover:bg-paper" aria-label="Mes siguiente" onClick={() => onMes(1)}>›</button>
+          <button type="button" className="btn btn-secundario btn-icono btn-sm" aria-label="Mes anterior" onClick={() => onMes(-1)}>‹</button>
+          <button type="button" className="btn btn-secundario btn-icono btn-sm" aria-label="Mes siguiente" onClick={() => onMes(1)}>›</button>
         </div>
       </div>
-      <div className="grid gap-1 text-center text-[11px] font-medium uppercase text-muted" style={{ gridTemplateColumns: "repeat(7, minmax(0,1fr))" }}>
+      <div className="grid gap-1 text-center txt-xs font-medium uppercase text-muted" style={{ gridTemplateColumns: "repeat(7, minmax(0,1fr))" }}>
         {grilla.etiquetas.map((dia) => <span key={dia}>{dia}</span>)}
       </div>
       <div className="mt-1 grid gap-1" style={{ gridTemplateColumns: "repeat(7, minmax(0,1fr))" }}>
@@ -556,7 +556,9 @@ function Calendario({ nombre, ruta, mes, dias, laborables, feriados, onMes }: { 
           const dia = mapa.get(fecha);
           const libres = dia?.libres ?? 0;
           const capacidad = libres + (dia?.ocupados ?? 0);
-          const pasado = fecha < hoy;
+          // Hoy sin cupos porque las horas ya pasaron no es «lleno»: se muestra como día pasado.
+          const sinHorasPorVenir = fecha === hoy && libres === 0 && (dia?.restante ?? 0) > 0;
+          const pasado = fecha < hoy || sinHorasPorVenir;
           const laboral = laborables.includes(diaSemanaIso(fecha));
           const feriado = feriados.includes(fecha) || Boolean(dia?.feriado);
           const atendidas = (dia?.atendidas ?? 0) > 0 ? dia?.atendidas ?? 0 : dia?.ocupados ?? 0;
@@ -575,10 +577,10 @@ function Calendario({ nombre, ruta, mes, dias, laborables, feriados, onMes }: { 
             : <Link key={fecha} className={clase} to={`/agenda/${ruta}?fecha=${fecha}`} aria-label={etiqueta}>{contenido}</Link>;
         })}
       </div>
-      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-medium text-muted" aria-label="Leyenda">
-        <li className="flex items-center gap-1.5"><i className="mes-punto bg-[#1f8f55]" />Libre</li>
-        <li className="flex items-center gap-1.5"><i className="mes-punto bg-[#d99100]" />Pocos</li>
-        <li className="flex items-center gap-1.5"><i className="mes-punto bg-[#c53030]" />Lleno</li>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 txt-xs font-medium text-muted" aria-label="Leyenda">
+        <li className="flex items-center gap-1.5"><i className="mes-punto bg-ok" />Libre</li>
+        <li className="flex items-center gap-1.5"><i className="mes-punto bg-warn" />Pocos</li>
+        <li className="flex items-center gap-1.5"><i className="mes-punto bg-alert" />Lleno</li>
         <li className="flex items-center gap-1.5"><i className="mes-punto bg-[#8b94a5]" />Feriado o cerrado</li>
       </ul>
     </article>
@@ -591,9 +593,9 @@ function Delta({ actual, antes, subeEsBueno = true }: { actual: number; antes: n
   const flecha = n > 0 ? "↑" : n < 0 ? "↓" : "·";
   const titulo = `Período anterior: ${antes}`;
   return (
-    <span tabIndex={0} title={titulo} className={`group relative cursor-help text-xs font-semibold ${favorable ? "text-[#146c43]" : "text-alert"}`}>
+    <span tabIndex={0} title={titulo} className={`group relative cursor-help text-xs font-semibold ${favorable ? "text-ok" : "text-alert"}`}>
       {flecha} {Math.abs(n)}
-      <span role="tooltip" className="pointer-events-none absolute bottom-full left-0 z-20 mb-1 hidden whitespace-nowrap rounded bg-[#1e283c] px-2 py-1 text-[11px] font-medium text-white group-hover:block group-focus:block">{titulo}</span>
+      <span role="tooltip" className="pointer-events-none absolute bottom-full left-0 z-20 mb-1 hidden whitespace-nowrap rounded bg-pine px-2 py-1 txt-xs font-medium text-white group-hover:block group-focus:block">{titulo}</span>
     </span>
   );
 }

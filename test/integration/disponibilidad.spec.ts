@@ -120,6 +120,8 @@ describe("cupos desde ahora en America/Santiago", () => {
     expect(lista[0]).toMatchObject({ fecha: "2026-11-26", hora: "08:30" });
     expect(lista.some((fila) => fila.fecha === "2026-11-25")).toBe(false);
     expect(dia25?.libres ?? 0).toBe(0);
+    // Hoy sin cupos por horario pasado: el calendario distingue "pasado" de "lleno" con `restante`.
+    expect(dia25?.restante).toBeGreaterThan(0);
     expect(dia26?.libres).toBe(5);
     expect(mes.filter((fila) => fila.libres > 0).map((fila) => fila.fecha)[0]).toBe(lista[0]?.fecha);
   });

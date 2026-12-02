@@ -50,7 +50,7 @@ function lunes(fecha: string) {
   const n = new Date(`${fecha}T12:00:00Z`).getUTCDay();
   return sumar(fecha, -(n === 0 ? 6 : n - 1));
 }
-const control = "min-h-11 rounded-lg border border-line bg-white px-3 text-sm";
+const control = "campo";
 
 export function Agenda() {
   const { agenda = "general" } = useParams();
@@ -264,7 +264,7 @@ export function Agenda() {
           <p className="mt-1 text-sm text-muted">{fechaHumana(fecha)}</p>
         </div>
         {puedeReservar ? (
-          <Link className="btn bg-sky text-white" to={nueva()}>
+          <Link className="btn btn-primario" to={nueva()}>
             <Plus size={16} aria-hidden /> Nueva cita
           </Link>
         ) : null}
@@ -286,7 +286,7 @@ export function Agenda() {
           </button>
         </div>
         <div
-          className="flex gap-1 rounded-full border border-line bg-white p-1"
+          className="segmentado"
           role="group"
           aria-label="Vista del calendario"
         >
@@ -295,8 +295,7 @@ export function Agenda() {
               type="button"
               key={v}
               aria-pressed={vista === v}
-              className={`min-h-10 rounded-full px-4 text-sm ${vista === v ? "bg-pine text-white" : "text-muted"}`}
-              onClick={() => navegar(fecha, v)}
+                            onClick={() => navegar(fecha, v)}
             >
               {v === "dia" ? "Día" : v === "semana" ? "Semana" : "Mes"}
             </button>
@@ -306,7 +305,7 @@ export function Agenda() {
       {agendaId === "PRIMERA_VEZ" ? (
         <section className="superficie grid gap-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">Pendientes de agendar examen</h2>
+            <h2 className="txt-md font-semibold">Pendientes de agendar examen</h2>
             <span className="text-xs font-semibold tabular-nums text-muted">{pendientes.length}</span>
           </div>
           {puedeReservar ? (
@@ -340,7 +339,7 @@ export function Agenda() {
               <label className="grid min-w-[12rem] flex-1 gap-1 text-sm font-medium" htmlFor="rut-examen">RUT
                 <input id="rut-examen" className={control} value={rutPendiente} onChange={(e) => { setRutPendiente(mascaraRut(e.target.value)); setHallazgo(null); }} />
               </label>
-              <button type="submit" className="btn border border-line bg-white">Buscar</button>
+              <button type="submit" className="btn btn-secundario">Buscar</button>
             </form>
           ) : null}
           {hallazgo?.mensaje ? <Aviso>{hallazgo.mensaje}</Aviso> : null}
@@ -350,7 +349,7 @@ export function Agenda() {
           {hallazgo?.habilitado ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm">
               <span className="font-semibold">{hallazgo.nombre}</span>
-              <Link className="btn bg-pine text-white" to={nueva("", fecha, hallazgo.rut)}>Agendar</Link>
+              <Link className="btn btn-oscuro" to={nueva("", fecha, hallazgo.rut)}>Agendar</Link>
             </div>
           ) : null}
           {pendientes.length === 0 ? (
@@ -367,7 +366,7 @@ export function Agenda() {
                     </p>
                   </div>
                   {puedeReservar ? (
-                    <Link className="btn bg-pine text-white" to={nueva("", fecha, fila.rut)}>Agendar</Link>
+                    <Link className="btn btn-oscuro" to={nueva("", fecha, fila.rut)}>Agendar</Link>
                   ) : null}
                 </li>
               ))}
@@ -398,7 +397,7 @@ export function Agenda() {
             >
               ‹
             </button>
-            <h2 className="font-semibold">
+            <h2 className="txt-md font-semibold">
               {new Intl.DateTimeFormat("es-CL", {
                 month: "long",
                 year: "numeric",
@@ -463,7 +462,7 @@ export function Agenda() {
                           {b ? (
                             <button
                               type="button"
-                              className={`min-h-16 w-full rounded-lg p-2 text-left ${diaPasado || horaPasada ? "bg-[#d9e1ea] text-[#4e5d6e]" : "bg-[#edf2fd]"}`}
+                              className={`min-h-16 w-full rounded-lg p-2 text-left ${diaPasado || horaPasada ? "bg-line text-muted" : "bg-info-bg"}`}
                               onClick={() => navegar(d.fecha, "dia")}
                             >
                               {personas.length ? (
@@ -538,7 +537,7 @@ export function Agenda() {
             <div className="agenda-columns">
               <div className="superficie min-w-0 overflow-hidden">
                 <div className="flex flex-wrap justify-between gap-2 border-b border-line px-4 py-3 text-sm">
-                  <h2 className="flex items-center gap-2 font-semibold">
+                  <h2 className="flex items-center gap-2 txt-md font-semibold">
                     <CalendarDays size={16} className="text-sky" aria-hidden />{" "}
                     Jornada del día
                   </h2>
@@ -674,7 +673,7 @@ export function Agenda() {
                         .map((n) => n.trim()[0])
                         .join("")}
                     </div>
-                    <h2 className="mt-3 break-words text-xl font-semibold">
+                    <h2 className="mt-3 break-words txt-lg font-semibold">
                       {elegida.nombre}
                     </h2>
                     <p className="mb-3 mt-1 text-sm text-muted">
@@ -702,7 +701,7 @@ export function Agenda() {
                         <button
                           type="button"
                           disabled={guardando}
-                          className="btn bg-sky text-white"
+                          className="btn btn-primario"
                           onClick={() =>
                             void actuar(elegida, "asistencia", {
                               estado: "ASISTIO",
@@ -729,7 +728,7 @@ export function Agenda() {
                   </>
                 ) : (
                   <>
-                    <h2 className="text-lg font-semibold">Detalle de la cita</h2>
+                    <h2 className="txt-lg font-semibold">Detalle de la cita</h2>
                   </>
                 )}
               </aside>
@@ -751,15 +750,15 @@ export function Agenda() {
                 void actuar(pendiente.cita, "reagendar", { fecha, hora: pendiente.hora });
               }}
             >
-              <h2 className="text-lg font-semibold">Mover cita</h2>
+              <h2 className="txt-lg font-semibold">Mover cita</h2>
               <p>
                 {solicitud ? `${solicitud.cita.nombre} a las ${solicitud.hora}.` : ""}
               </p>
               <div className="flex justify-end gap-2">
-                <button type="button" className="btn border border-line bg-white" onClick={() => dialogo.current?.close()}>
+                <button type="button" className="btn btn-secundario" onClick={() => dialogo.current?.close()}>
                   Cancelar
                 </button>
-                <button type="submit" className="btn bg-sky text-white">
+                <button type="submit" className="btn btn-primario">
                   Confirmar
                 </button>
               </div>

@@ -179,15 +179,15 @@ export function CitaDetalle() {
       <section className="superficie grid content-start gap-4 p-4 sm:p-5">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{cita.nombres} {cita.apellidos}</h1>
+            <h1 className="page-title">{cita.nombres} {cita.apellidos}</h1>
             <p className="mt-0.5 text-sm text-muted tabular-nums">{cita.rutVisible ?? cita.rut} · {fechaHumana(cita.fecha)} · {cita.hora}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Estado valor={cita.estado} />
             {comprobante ? (
-              <a className="btn border border-line bg-white" href={pdf} target="_blank" rel="noreferrer">Comprobante</a>
+              <a className="btn btn-secundario" href={pdf} target="_blank" rel="noreferrer">Comprobante</a>
             ) : (
-              <button type="button" disabled className="btn cursor-not-allowed border border-line bg-paper text-muted" title={`Faltan: ${faltantes.map((tipo) => NOMBRE_DOC[tipo] ?? tipo).join(", ")}`}>Comprobante</button>
+              <button type="button" disabled className="btn btn-secundario" aria-disabled title={`Faltan: ${faltantes.map((tipo) => NOMBRE_DOC[tipo] ?? tipo).join(", ")}`}>Comprobante</button>
             )}
           </div>
         </header>
@@ -195,13 +195,13 @@ export function CitaDetalle() {
         {requeridos.length > 0 ? (
           <section aria-labelledby="docs-titulo" className="grid gap-2">
             <div className="flex items-center justify-between gap-2">
-              <h2 id="docs-titulo" className="text-sm font-semibold">Documentos</h2>
+              <h2 id="docs-titulo" className="txt-md font-semibold">Documentos</h2>
               <Docs cargados={requeridos.length - faltantes.length} requeridos={requeridos.length} />
             </div>
             {recienCompleta && comprobante ? (
-              <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#e5f6ec] px-3 py-2 text-sm font-semibold text-[#146c43]">
+              <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-ok-bg px-3 py-2 text-sm font-semibold text-ok">
                 Documentos completos
-                <a className="btn bg-[#146c43] text-white" href={pdf} target="_blank" rel="noreferrer" onClick={() => setRecienCompleta(false)}>Emitir comprobante</a>
+                <a className="btn btn-primario" href={pdf} target="_blank" rel="noreferrer" onClick={() => setRecienCompleta(false)}>Emitir comprobante</a>
               </div>
             ) : null}
             <ul className="grid grid-cols-2 gap-2 xl:grid-cols-4">
@@ -221,10 +221,10 @@ export function CitaDetalle() {
                         {doc ? (
                           <VistaDocumento id={doc.id} alt={NOMBRE_DOC[tipo] ?? tipo} className="absolute inset-0 h-full w-full object-cover" />
                         ) : (
-                          <Camera size={30} className="text-[#9a5b00]" aria-hidden />
+                          <Camera size={30} className="text-warn" aria-hidden />
                         )}
                         {subida?.estado === "subiendo" ? <span className="absolute inset-0 grid place-items-center bg-white/70 text-sm font-semibold">Subiendo…</span> : null}
-                        <span className={`absolute right-1.5 top-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-sm ${doc ? "bg-[#e5f6ec] text-[#146c43]" : "bg-[#fff1dc] text-[#9a5b00]"}`}>{doc ? "Listo" : "Falta"}</span>
+                        <span className={`badge absolute right-2 top-2 shadow-sm ${doc ? "badge-ok" : "badge-aviso"}`}>{doc ? "Listo" : "Falta"}</span>
                       </button>
                     ) : (
                       <div className="relative grid aspect-[85.6/54] w-full place-items-center bg-paper">
@@ -233,7 +233,7 @@ export function CitaDetalle() {
                         ) : (
                           <ImageOff size={28} className="text-muted" aria-hidden />
                         )}
-                        <span className={`absolute right-1.5 top-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-sm ${doc ? "bg-[#e5f6ec] text-[#146c43]" : "bg-[#eef1f5] text-muted"}`}>{doc ? "Listo" : "Sin foto"}</span>
+                        <span className={`badge absolute right-2 top-2 shadow-sm ${doc ? "badge-ok" : "badge-neutro"}`}>{doc ? "Listo" : "Sin foto"}</span>
                       </div>
                     )}
                     <div className="flex items-center justify-between gap-2 px-2.5 py-2">
@@ -243,7 +243,7 @@ export function CitaDetalle() {
                     {subida?.estado === "error" ? (
                       <div className="flex items-center justify-between gap-2 border-t border-line px-2.5 py-2">
                         <span role="alert" className="min-w-0 truncate text-xs font-semibold text-alert">{subida.mensaje}</span>
-                        <button type="button" className="h-9 shrink-0 rounded-lg bg-alert px-3 text-sm font-semibold text-white" onClick={() => void subir(tipo, subida.blob)}>Reintentar</button>
+                        <button type="button" className="btn btn-peligro shrink-0" onClick={() => void subir(tipo, subida.blob)}>Reintentar</button>
                       </div>
                     ) : null}
                   </li>
@@ -262,30 +262,30 @@ export function CitaDetalle() {
 
         {puedeAsistencia && cita.estado === "AGENDADA" ? (
           <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
-            <button type="button" className="h-11 rounded-lg bg-[#1e283c] px-4 text-sm font-semibold text-white" onClick={() => void accion("asistencia", { estado: "ASISTIO" }, "No se pudo marcar.")}>Asistió</button>
-            <button type="button" className="h-11 rounded-lg border border-line px-4 text-sm font-semibold" onClick={() => void accion("asistencia", { estado: "ATRASADO" }, "No se pudo marcar.")}>Atrasado</button>
-            <button type="button" className="h-11 rounded-lg border border-line px-4 text-sm font-semibold" onClick={() => void accion("asistencia", { estado: "NO_ASISTIO" }, "No se pudo marcar.")}>No asistió</button>
+            <button type="button" className="btn btn-oscuro" onClick={() => void accion("asistencia", { estado: "ASISTIO" }, "No se pudo marcar.")}>Asistió</button>
+            <button type="button" className="btn btn-secundario" onClick={() => void accion("asistencia", { estado: "ATRASADO" }, "No se pudo marcar.")}>Atrasado</button>
+            <button type="button" className="btn btn-secundario" onClick={() => void accion("asistencia", { estado: "NO_ASISTIO" }, "No se pudo marcar.")}>No asistió</button>
           </div>
         ) : null}
         {puedeAsistencia && (cita.estado === "ASISTIO" || cita.estado === "ATRASADO" || cita.estado === "NO_ASISTIO") ? (
           <div className="flex flex-wrap gap-2">
             {(cita.estado === "ASISTIO" || cita.estado === "ATRASADO") && !cita.atencion_at ? (
-              <button type="button" className="h-11 rounded-lg bg-pine px-4 text-sm font-semibold text-white" onClick={() => void accion("atencion", {}, "No se pudo marcar.")}>Atendido</button>
+              <button type="button" className="btn btn-oscuro" onClick={() => void accion("atencion", {}, "No se pudo marcar.")}>Atendido</button>
             ) : null}
-            <button type="button" className="h-11 rounded-lg border border-line px-4 text-sm font-semibold" onClick={() => void accion("asistencia", { estado: "AGENDADA" }, "No se pudo marcar.")}>{cita.estado === "NO_ASISTIO" ? "Deshacer" : "Deshacer llegada"}</button>
+            <button type="button" className="btn btn-secundario" onClick={() => void accion("asistencia", { estado: "AGENDADA" }, "No se pudo marcar.")}>{cita.estado === "NO_ASISTIO" ? "Deshacer" : "Deshacer llegada"}</button>
           </div>
         ) : null}
         {instructor && cita.agenda_id === "PRIMERA_VEZ" ? (
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="h-11 rounded-lg border border-line px-4 text-sm font-semibold" onClick={() => void accion("resultado", { resultado: "APROBADO" }, "No se pudo guardar.")}>Aprobado</button>
-            <button type="button" className="h-11 rounded-lg border border-line px-4 text-sm font-semibold" onClick={() => void accion("resultado", { resultado: "REPROBADO" }, "No se pudo guardar.")}>Reprobado</button>
+            <button type="button" className="btn btn-secundario" onClick={() => void accion("resultado", { resultado: "APROBADO" }, "No se pudo guardar.")}>Aprobado</button>
+            <button type="button" className="btn btn-secundario" onClick={() => void accion("resultado", { resultado: "REPROBADO" }, "No se pudo guardar.")}>Reprobado</button>
           </div>
         ) : null}
         {puedeMover && ficha.examen?.habilitado && cita.agenda_id === "GENERAL" ? (
-          <Link className="btn bg-pine text-white" to={`/citas/nueva?agenda=primera_vez&rut=${encodeURIComponent(cita.rut)}&volver=/agenda/primera_vez`}>Agendar examen práctico</Link>
+          <Link className="btn btn-oscuro" to={`/citas/nueva?agenda=primera_vez&rut=${encodeURIComponent(cita.rut)}&volver=/agenda/primera_vez`}>Agendar examen práctico</Link>
         ) : null}
         {puedeMover && ficha.examen?.habilitado && cita.agenda_id === "PRIMERA_VEZ" && (resultadoDeIntento(cita) === "REPROBADO" || resultadoDeIntento(cita) === "NO_ASISTIO") ? (
-          <Link className="btn bg-pine text-white" to={`/citas/nueva?agenda=primera_vez&rut=${encodeURIComponent(cita.rut)}&volver=/agenda/primera_vez`}>Reagendar examen</Link>
+          <Link className="btn btn-oscuro" to={`/citas/nueva?agenda=primera_vez&rut=${encodeURIComponent(cita.rut)}&volver=/agenda/primera_vez`}>Reagendar examen</Link>
         ) : null}
         {ficha.examen?.examenActivo && ficha.examen.examenActivo.id !== cita.id ? (
           <Link className="text-sm font-semibold text-sky underline" to={`/citas/${ficha.examen.examenActivo.id}`}>Examen práctico {ficha.examen.examenActivo.fecha} {ficha.examen.examenActivo.hora}</Link>
@@ -302,15 +302,15 @@ export function CitaDetalle() {
 
         {puedeMover && cita.estado === "AGENDADA" && huecos.length > 0 ? (
           <div className="grid gap-2">
-            <h2 className="text-sm font-semibold">Reagendar</h2>
+            <h2 className="txt-md font-semibold">Reagendar</h2>
             <div className="flex flex-wrap gap-2">
               {(masHoras ? huecos : huecos.slice(0, 4)).map((hueco) => (
-                <button key={`${hueco.fecha}-${hueco.hora}`} type="button" className="h-10 rounded-full border border-line bg-white px-3 text-sm hover:bg-paper" onClick={() => void accion("reagendar", { fecha: hueco.fecha, hora: hueco.hora }, "No se pudo reagendar.")}>
+                <button key={`${hueco.fecha}-${hueco.hora}`} type="button" className="chip" onClick={() => void accion("reagendar", { fecha: hueco.fecha, hora: hueco.hora }, "No se pudo reagendar.")}>
                   {textoFecha(hueco.fecha).slice(0, 5)} {hueco.hora}
                 </button>
               ))}
               {huecos.length > 4 && !masHoras ? (
-                <button type="button" className="h-10 rounded-full bg-pine px-3 text-sm font-semibold text-white" onClick={() => setMasHoras(true)}>Ver más horas</button>
+                <button type="button" className="chip chip-oscuro" onClick={() => setMasHoras(true)}>Ver más horas</button>
               ) : null}
             </div>
           </div>
@@ -323,7 +323,7 @@ export function CitaDetalle() {
       <aside className="grid content-start gap-4">
         {(ficha.examen?.intentos ?? []).length > 0 ? (
           <section className="superficie grid gap-2 p-4">
-            <h2 className="text-sm font-semibold">Examen práctico</h2>
+            <h2 className="txt-md font-semibold">Examen práctico</h2>
             <ul className="grid gap-2">
               {ficha.examen!.intentos.map((intento) => (
                 <li key={intento.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -335,7 +335,7 @@ export function CitaDetalle() {
           </section>
         ) : null}
         <section className="superficie grid gap-2 p-4">
-          <h2 className="text-sm font-semibold">Historial</h2>
+          <h2 className="txt-md font-semibold">Historial</h2>
           {(ficha.otras ?? []).length === 0 ? <p className="text-sm text-muted">Sin citas</p> : (
             <ul className="grid gap-2">
               {(ficha.otras ?? []).map((otra) => (
@@ -360,13 +360,13 @@ export function CitaDetalle() {
         }}
       />
       <dialog ref={dialogo} className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-2xl border border-line bg-white p-5 shadow-[var(--shadow-card)] backdrop:bg-[#141b2b]/40">
-        <h2 className="text-lg font-semibold">Cancelar cita</h2>
+        <h2 className="txt-lg font-semibold">Cancelar cita</h2>
         <label className="mt-3 grid gap-1 text-sm font-medium" htmlFor="motivo">Motivo
-          <textarea id="motivo" className="min-h-24 rounded-lg border border-line px-3 py-2 font-normal" value={motivo} onChange={(e) => setMotivo(e.target.value)} required minLength={3} />
+          <textarea id="motivo" className="campo !h-auto min-h-24 py-2" value={motivo} onChange={(e) => setMotivo(e.target.value)} required minLength={3} />
         </label>
         <div className="mt-4 flex gap-2">
-          <button type="button" className="h-10 rounded-lg bg-alert px-4 text-sm font-semibold text-white" onClick={() => void cancelar()}>Confirmar cancelación</button>
-          <button type="button" className="h-10 rounded-lg border border-line px-4 text-sm" onClick={() => dialogo.current?.close()}>Volver</button>
+          <button type="button" className="btn btn-peligro" onClick={() => void cancelar()}>Confirmar cancelación</button>
+          <button type="button" className="btn btn-secundario" onClick={() => dialogo.current?.close()}>Volver</button>
         </div>
       </dialog>
     </article>

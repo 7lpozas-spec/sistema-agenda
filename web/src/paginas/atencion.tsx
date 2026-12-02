@@ -228,7 +228,7 @@ export function Atencion() {
   return (
     <section className="grid gap-3">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="text-xl font-semibold tracking-tight">Atención del día</h1>
+        <h1 className="page-title">Atención del día</h1>
         <span className="text-sm text-muted tabular-nums">{textoFecha(fecha)}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="w-40"><Fecha id="fecha-atencion" etiqueta="Fecha" valor={fecha} alCambiar={(valor) => setFecha(valor || hoy)} laborables={[1, 2, 3, 4, 5, 6, 7]} /></div>
@@ -251,12 +251,12 @@ export function Atencion() {
         <Kpi etiqueta="Inasistencias" valor={conteo.inasistencias} />
         <Kpi etiqueta="Docs pendientes" valor={docsPendientes} tono={docsPendientes > 0 ? "aviso" : undefined} />
         {puedeSinHora ? (
-          <div className="col-span-7 flex items-center gap-4 border-t border-line bg-[#f7f9fc] px-3 py-2 lg:col-span-1 lg:border-t-0">
+          <div className="col-span-7 flex items-center gap-4 border-t border-line bg-paper px-3 py-2 lg:col-span-1 lg:border-t-0">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Sin hora en espera</p>
+              <p className="txt-xs font-semibold uppercase tracking-[0.04em] text-muted">Sin hora en espera</p>
               <p className="flex items-baseline gap-2 whitespace-nowrap tabular-nums">
-                <span className={`text-xl font-semibold ${(resumen?.enEspera ?? 0) > 0 ? "text-[#9a5b00]" : ""}`}>{resumen?.enEspera ?? 0}</span>
-                <span className="text-[11px] text-muted">{resumen?.atendidos ?? 0} atendidos{resumen?.esperaMin !== null && resumen?.esperaMin !== undefined ? ` · ${resumen.esperaMin} min prom.` : ""}</span>
+                <span className={`text-xl font-semibold ${(resumen?.enEspera ?? 0) > 0 ? "text-warn" : ""}`}>{resumen?.enEspera ?? 0}</span>
+                <span className="txt-xs text-muted">{resumen?.atendidos ?? 0} atendidos{resumen?.esperaMin !== null && resumen?.esperaMin !== undefined ? ` · ${resumen.esperaMin} min prom.` : ""}</span>
               </p>
             </div>
           </div>
@@ -264,18 +264,18 @@ export function Atencion() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div role="tablist" aria-label="Lista" className="flex rounded-lg border border-line bg-white p-0.5">
+        <div role="tablist" aria-label="Lista" className="segmentado">
           <Pestana activa={vista === "citas"} onClick={() => cambiarVista("citas")}>Con hora <Cuenta n={lista?.contadores.total ?? 0} /></Pestana>
           {puedeSinHora ? <Pestana activa={vista === "sin-hora"} onClick={() => cambiarVista("sin-hora")}>Sin hora <Cuenta n={meson?.resumen.total ?? 0} destacar={(resumen?.enEspera ?? 0) > 0} /></Pestana> : null}
         </div>
         <label className="relative min-w-[14rem] flex-1">
           <span className="sr-only">Buscar</span>
-          <input ref={busca} className="h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-sky" placeholder={vista === "citas" ? "RUT, nombre o folio" : "RUT, nombre o número"} value={q} onChange={(e) => setQ(/^\d/.test(e.target.value) ? mascaraRut(e.target.value) : e.target.value)} />
-          <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-line px-1 text-[10px] text-muted">/</kbd>
+          <input ref={busca} className="campo" placeholder={vista === "citas" ? "RUT, nombre o folio" : "RUT, nombre o número"} value={q} onChange={(e) => setQ(/^\d/.test(e.target.value) ? mascaraRut(e.target.value) : e.target.value)} />
+          <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-line px-1 txt-xs text-muted">/</kbd>
         </label>
         {vista === "citas" ? (
           <>
-            <div className="flex rounded-lg border border-line bg-white p-0.5">
+            <div className="segmentado" role="tablist">
               {[["", "Ambas"], ["GENERAL", "General"], ["PRIMERA_VEZ", "Primera vez"]].map(([id, texto]) => (
                 <Pestana key={id || "ambas"} activa={agenda === id} onClick={() => setAgenda(id)}>{texto}</Pestana>
               ))}
@@ -300,13 +300,13 @@ export function Atencion() {
 }
 
 function Kpi({ etiqueta, valor, detalle, tono }: { etiqueta: string; valor: number; detalle?: string; tono?: "aviso" | "alerta" }) {
-  const color = tono === "alerta" ? "text-alert" : tono === "aviso" ? "text-[#9a5b00]" : "text-ink";
+  const color = tono === "alerta" ? "text-alert" : tono === "aviso" ? "text-warn" : "text-ink";
   return (
     <div className="px-3 py-2">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{etiqueta}</p>
+      <p className="txt-xs font-semibold uppercase tracking-[0.04em] text-muted">{etiqueta}</p>
       <p className="flex items-baseline gap-2">
-        <span className={`text-xl font-semibold tabular-nums ${color}`}>{valor}</span>
-        {detalle ? <span className="truncate text-[11px] text-muted">{detalle}</span> : null}
+        <span className={`txt-lg font-semibold tabular-nums ${color}`}>{valor}</span>
+        {detalle ? <span className="truncate txt-xs text-muted">{detalle}</span> : null}
       </p>
     </div>
   );
@@ -314,21 +314,21 @@ function Kpi({ etiqueta, valor, detalle, tono }: { etiqueta: string; valor: numb
 
 function Pestana({ activa, onClick, children }: { activa: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" role="tab" aria-selected={activa} onClick={onClick} className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-semibold transition-colors ${activa ? "bg-pine text-white" : "text-muted hover:text-ink"}`}>
+    <button type="button" role="tab" aria-selected={activa} onClick={onClick} className="inline-flex items-center gap-2">
       {children}
     </button>
   );
 }
 
 function Cuenta({ n, destacar = false }: { n: number; destacar?: boolean }) {
-  return <span className={`rounded px-1.5 text-[11px] tabular-nums ${destacar ? "bg-[#fff1dc] text-[#9a5b00]" : "bg-black/10"}`}>{n}</span>;
+  return <span className={`badge !h-5 ${destacar ? "badge-aviso" : "badge-neutro"}`}>{n}</span>;
 }
 
 function Selector({ etiqueta, valor, opciones, alCambiar }: { etiqueta: string; valor: string; opciones: readonly (readonly [string, string])[]; alCambiar: (v: string) => void }) {
   return (
     <label>
       <span className="sr-only">{etiqueta}</span>
-      <select className="h-9 rounded-lg border border-line bg-white px-2 text-sm" value={valor} onChange={(e) => alCambiar(e.target.value)}>
+      <select className="campo !w-auto" value={valor} onChange={(e) => alCambiar(e.target.value)}>
         {opciones.map(([id, texto]) => <option key={id || "todas"} value={id}>{texto}</option>)}
       </select>
     </label>
@@ -337,25 +337,25 @@ function Selector({ etiqueta, valor, opciones, alCambiar }: { etiqueta: string; 
 
 function Accion({ children, onClick, tono = "neutro", disabled, titulo }: { children: ReactNode; onClick: () => void; tono?: "primario" | "exito" | "neutro" | "peligro"; disabled?: boolean; titulo?: string }) {
   const clases = {
-    primario: "bg-sky text-white hover:bg-[#2a51cc]",
-    exito: "bg-pine text-white hover:bg-pine-dark",
-    neutro: "border border-line bg-white text-ink hover:bg-paper",
-    peligro: "border border-line bg-white text-alert hover:bg-red-50",
+    primario: "btn-primario",
+    exito: "btn-oscuro",
+    neutro: "btn-secundario",
+    peligro: "btn-secundario !text-alert hover:!bg-danger-bg",
   }[tono];
   return (
-    <button type="button" title={titulo} aria-label={titulo} disabled={disabled} onClick={(e) => { e.stopPropagation(); onClick(); }} className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-md px-2.5 text-[13px] font-semibold disabled:opacity-50 ${clases}`}>
+    <button type="button" title={titulo} aria-label={titulo} disabled={disabled} onClick={(e) => { e.stopPropagation(); onClick(); }} className={`btn btn-sm shrink-0 !px-2 ${clases}`}>
       {children}
     </button>
   );
 }
 
 function Pastilla({ texto, tono }: { texto: string; tono: string }) {
-  return <span className={`inline-flex h-6 items-center whitespace-nowrap rounded-full px-2 text-[11px] font-semibold ${tono}`}>{texto}</span>;
+  return <span className={`badge ${tono}`}>{texto}</span>;
 }
 
 function Espera({ minutos, viva }: { minutos: number | null; viva: boolean }) {
   if (minutos === null) return <span className="text-muted">—</span>;
-  const tono = viva ? (minutos >= 30 ? "text-alert font-semibold" : minutos >= 15 ? "text-[#9a5b00] font-semibold" : "text-ink") : "text-muted";
+  const tono = viva ? (minutos >= 30 ? "text-alert font-semibold" : minutos >= 15 ? "text-warn font-semibold" : "text-ink") : "text-muted";
   const texto = minutos >= 60 ? `${Math.floor(minutos / 60)} h ${String(minutos % 60).padStart(2, "0")}` : `${minutos} min`;
   return <span className={`tabular-nums ${tono}`}>{texto}</span>;
 }
@@ -386,9 +386,9 @@ function TablaCitas({ citas, fecha, ahora, elegida, onElegir, ocupado, editable,
               </span>
             </Link>
             {faltan && fechaAbierta ? (
-              <Link to={`/citas/${cita.id}`} aria-label={`Fotografiar documentos de ${cita.nombre}`} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#fff1dc] text-[#9a5b00]"><Camera size={20} aria-hidden /></Link>
+              <Link to={`/citas/${cita.id}`} aria-label={`Fotografiar documentos de ${cita.nombre}`} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-warn-bg text-warn"><Camera size={20} aria-hidden /></Link>
             ) : editable && cita.estado === "AGENDADA" ? (
-              <button type="button" disabled={Boolean(ocupado)} className="h-11 shrink-0 rounded-lg bg-sky px-3 text-sm font-semibold text-white" onClick={() => marcar(cita.id, "ASISTIO")}>Llegó</button>
+              <button type="button" disabled={Boolean(ocupado)} className="btn btn-primario shrink-0" onClick={() => marcar(cita.id, "ASISTIO")}>Llegó</button>
             ) : null}
           </li>
         );
@@ -407,9 +407,9 @@ function TablaCitas({ citas, fecha, ahora, elegida, onElegir, ocupado, editable,
             <col className="hidden w-14 xl:table-column" />
             <col className="w-28" />
             <col className="w-20" />
-            <col className="w-[17.5rem] lg:w-[19rem]" />
+            <col className="w-[19rem] lg:w-[20.5rem]" />
           </colgroup>
-          <thead className="sticky top-0 z-10 bg-[#f7f9fc] text-[11px] font-semibold uppercase tracking-wide text-muted shadow-[inset_0_-1px_0_var(--color-line)]">
+          <thead className="sticky top-0 z-10 bg-paper txt-xs font-semibold uppercase tracking-[0.04em] text-muted shadow-[inset_0_-1px_0_var(--color-line)]">
             <tr>
               <th scope="col" className="w-16 px-3 py-2">Hora</th>
               <th scope="col" className="px-2 py-2">Persona</th>
@@ -431,15 +431,15 @@ function TablaCitas({ citas, fecha, ahora, elegida, onElegir, ocupado, editable,
               const activa = elegida === cita.id;
               const clave = (estado: string) => ocupado === `${cita.id}:${estado}`;
               return (
-                <tr key={cita.id} onClick={() => onElegir(cita.id)} aria-selected={activa} className={`cursor-default ${nuevaHora && i > 0 ? "border-t border-[#cfd9e6]" : "border-t border-[#eef2f7]"} ${activa ? "bg-[#eaf0ff]" : etiqueta.fila} hover:bg-[#f2f6fc]`}>
+                <tr key={cita.id} onClick={() => onElegir(cita.id)} aria-selected={activa} className={`cursor-default ${nuevaHora && i > 0 ? "border-t border-line" : "border-t border-line"} ${activa ? "bg-info-bg" : etiqueta.fila} hover:bg-paper`}>
                   <td className={`px-3 py-1.5 align-middle font-semibold tabular-nums ${activa ? "shadow-[inset_3px_0_0_var(--color-sky)]" : ""}`}>{nuevaHora ? cita.hora : <span className="text-transparent">{cita.hora}</span>}</td>
                   <td className="max-w-0 px-2 py-1.5">
-                    <p className="flex items-center gap-1.5"><span className="truncate font-semibold">{cita.nombre}</span>{cita.es_sobrecupo ? <span className="rounded bg-[#fff1dc] px-1 text-[10px] font-semibold text-[#9a5b00]">SC</span> : null}<span className="xl:hidden"><Docs cargados={cita.docs_cargados} requeridos={cita.docs_requeridos} compacto /></span></p>
+                    <p className="flex items-center gap-1.5"><span className="truncate font-semibold">{cita.nombre}</span>{cita.es_sobrecupo ? <span className="badge badge-aviso !h-5">SC</span> : null}<span className="xl:hidden"><Docs cargados={cita.docs_cargados} requeridos={cita.docs_requeridos} compacto /></span></p>
                     <p className="truncate text-xs text-muted xl:hidden">{cita.rut}<span className="lg:hidden"> · {cita.tramite}</span><span className="xl:hidden"> · {cita.agenda_id === "PRIMERA_VEZ" ? "Primera vez" : "General"}</span></p>
                   </td>
                   <td className="hidden whitespace-nowrap px-2 py-1.5 tabular-nums text-muted xl:table-cell">{cita.rut}</td>
                   <td className="hidden max-w-0 px-2 py-1.5 lg:table-cell"><p className="truncate">{cita.tramite}</p></td>
-                  <td className="hidden px-2 py-1.5 xl:table-cell"><span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${cita.agenda_id === "PRIMERA_VEZ" ? "bg-[#e6f4ec] text-[#0d5c38]" : "bg-[#e7eefc] text-[#0b4f8a]"}`}>{cita.agenda_id === "PRIMERA_VEZ" ? "Primera vez" : "General"}</span></td>
+                  <td className="hidden px-2 py-1.5 xl:table-cell"><span className={`badge ${cita.agenda_id === "PRIMERA_VEZ" ? "badge-ok" : ""}`}>{cita.agenda_id === "PRIMERA_VEZ" ? "Primera vez" : "General"}</span></td>
                   <td className="hidden px-2 py-1.5 text-center xl:table-cell">{cita.docs_requeridos > 0 ? <Docs cargados={cita.docs_cargados} requeridos={cita.docs_requeridos} compacto /> : <span className="text-muted">—</span>}</td>
                   <td className="px-2 py-1.5"><Pastilla texto={etiqueta.texto} tono={etiqueta.tono} /></td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right"><Espera minutos={espera} viva={llego && !cita.atencion_at} /></td>
@@ -455,11 +455,11 @@ function TablaCitas({ citas, fecha, ahora, elegida, onElegir, ocupado, editable,
                       {editable && llego && !cita.atencion_at ? <Accion tono="exito" disabled={Boolean(ocupado)} onClick={() => atender(cita.id)}>{clave("ATENDIDO") ? "…" : "Atendido"}</Accion> : null}
                       {editable && cita.estado !== "AGENDADA" && !cita.atencion_at ? <Accion titulo="Deshacer" disabled={Boolean(ocupado)} onClick={() => marcar(cita.id, "AGENDADA")}><Undo2 size={15} aria-hidden /></Accion> : null}
                       {fechaAbierta && cita.docs_requeridos > 0 && cita.docs_cargados < cita.docs_requeridos ? (
-                        <Link className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-[#fff1dc] text-[#9a5b00] hover:bg-[#ffe6c2]" title="Fotografiar documentos" aria-label="Fotografiar documentos" to={`/citas/${cita.id}`} onClick={(e) => e.stopPropagation()}><Camera size={15} aria-hidden /></Link>
+                        <Link className="btn btn-sm btn-icono !bg-warn-bg !text-warn hover:!brightness-95" title="Fotografiar documentos" aria-label="Fotografiar documentos" to={`/citas/${cita.id}`} onClick={(e) => e.stopPropagation()}><Camera size={15} aria-hidden /></Link>
                       ) : (
-                        <a className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-paper hover:text-ink" title="Comprobante" aria-label="Comprobante" href={`/api/citas/${cita.id}/comprobante.pdf`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}><Printer size={15} aria-hidden /></a>
+                        <a className="btn btn-sm btn-icono btn-fantasma" title="Comprobante" aria-label="Comprobante" href={`/api/citas/${cita.id}/comprobante.pdf`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}><Printer size={15} aria-hidden /></a>
                       )}
-                      <Link className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-paper hover:text-ink" title="Ficha" aria-label="Ficha" to={`/citas/${cita.id}`} onClick={(e) => e.stopPropagation()}><ExternalLink size={15} aria-hidden /></Link>
+                      <Link className="btn btn-sm btn-icono btn-fantasma" title="Ficha" aria-label="Ficha" to={`/citas/${cita.id}`} onClick={(e) => e.stopPropagation()}><ExternalLink size={15} aria-hidden /></Link>
                     </div>
                   </td>
                 </tr>
@@ -474,10 +474,10 @@ function TablaCitas({ citas, fecha, ahora, elegida, onElegir, ocupado, editable,
 }
 
 const ESTADO_SIN_HORA: Record<AtencionSinHora["estado"], { texto: string; tono: string }> = {
-  EN_ESPERA: { texto: "En espera", tono: "bg-[#fff1dc] text-[#9a5b00]" },
-  EN_ATENCION: { texto: "En atención", tono: "bg-[#e7eefc] text-[#1e3a8a]" },
-  ATENDIDO: { texto: "Atendido", tono: "bg-[#e5f6ec] text-[#146c43]" },
-  SE_RETIRO: { texto: "Se retiró", tono: "bg-[#eef1f5] text-[#586a80]" },
+  EN_ESPERA: { texto: "En espera", tono: "bg-warn-bg text-warn" },
+  EN_ATENCION: { texto: "En atención", tono: "bg-info-bg text-info" },
+  ATENDIDO: { texto: "Atendido", tono: "bg-ok-bg text-ok" },
+  SE_RETIRO: { texto: "Se retiró", tono: "bg-neutral-bg text-muted" },
 };
 
 function TablaSinHora({ filas, ahora, elegida, onElegir, ocupado, editable, cambiar, cargada }: {
@@ -504,8 +504,8 @@ function TablaSinHora({ filas, ahora, elegida, onElegir, ocupado, editable, camb
                 <Espera minutos={espera} viva={fila.estado === "EN_ESPERA"} />
               </span>
             </span>
-            {editable && fila.estado === "EN_ESPERA" ? <button type="button" className="h-11 shrink-0 rounded-lg bg-sky px-3 text-sm font-semibold text-white disabled:opacity-50" disabled={Boolean(ocupado)} onClick={() => cambiar(fila.id, "EN_ATENCION")}>Atender</button> : null}
-            {editable && fila.estado === "EN_ATENCION" ? <button type="button" className="h-11 shrink-0 rounded-lg bg-pine px-3 text-sm font-semibold text-white disabled:opacity-50" disabled={Boolean(ocupado)} onClick={() => cambiar(fila.id, "ATENDIDO")}>Finalizar</button> : null}
+            {editable && fila.estado === "EN_ESPERA" ? <button type="button" className="btn btn-primario shrink-0" disabled={Boolean(ocupado)} onClick={() => cambiar(fila.id, "EN_ATENCION")}>Atender</button> : null}
+            {editable && fila.estado === "EN_ATENCION" ? <button type="button" className="btn btn-oscuro shrink-0" disabled={Boolean(ocupado)} onClick={() => cambiar(fila.id, "ATENDIDO")}>Finalizar</button> : null}
           </li>
         );
       })}
@@ -525,7 +525,7 @@ function TablaSinHora({ filas, ahora, elegida, onElegir, ocupado, editable, camb
             <col className="w-16" />
             <col className="w-[15.5rem] lg:w-[18rem]" />
           </colgroup>
-          <thead className="sticky top-0 z-10 bg-[#f7f9fc] text-[11px] font-semibold uppercase tracking-wide text-muted shadow-[inset_0_-1px_0_var(--color-line)]">
+          <thead className="sticky top-0 z-10 bg-paper txt-xs font-semibold uppercase tracking-[0.04em] text-muted shadow-[inset_0_-1px_0_var(--color-line)]">
             <tr>
               <th scope="col" className="w-16 px-3 py-2">N°</th>
               <th scope="col" className="w-16 px-2 py-2">Llegó</th>
@@ -545,7 +545,7 @@ function TablaSinHora({ filas, ahora, elegida, onElegir, ocupado, editable, camb
               const espera = minutosEntre(fila.llegadaAt, fila.atencionAt ?? (fila.estado === "EN_ESPERA" ? ahora : fila.terminoAt));
               const estado = ESTADO_SIN_HORA[fila.estado];
               return (
-                <tr key={fila.id} onClick={() => onElegir(fila.id)} aria-selected={activa} className={`border-t border-[#eef2f7] ${activa ? "bg-[#eaf0ff]" : !abierta ? "text-muted" : ""} hover:bg-[#f2f6fc]`}>
+                <tr key={fila.id} onClick={() => onElegir(fila.id)} aria-selected={activa} className={`border-t border-line ${activa ? "bg-info-bg" : !abierta ? "text-muted" : ""} hover:bg-paper`}>
                   <td className={`whitespace-nowrap px-3 py-1.5 font-semibold tabular-nums text-ink ${activa ? "shadow-[inset_3px_0_0_var(--color-sky)]" : ""}`}>{fila.numeroTexto}</td>
                   <td className="px-2 py-1.5 tabular-nums">{horaLocal(fila.llegadaAt)}</td>
                   <td className="max-w-0 px-2 py-1.5">
@@ -634,26 +634,26 @@ function RegistroSinHora({ inputRef, onRegistrado }: { inputRef: React.RefObject
     }
   }
 
-  const campo = "h-9 w-full rounded-lg border border-line bg-white px-3 text-sm outline-none focus:border-sky";
+  const campo = "campo";
   return (
     <form onSubmit={registrar} className="superficie grid gap-2 p-3" aria-label="Registrar sin hora">
       <div className="grid gap-2 md:grid-cols-[9.5rem_minmax(0,1fr)_minmax(0,14rem)] lg:grid-cols-[9.5rem_minmax(0,1.2fr)_14rem_minmax(0,1fr)_auto] lg:items-end">
-        <label className="grid gap-1 text-xs font-semibold text-muted">RUT
+        <label className="grid gap-1 etiqueta">RUT
           <input ref={inputRef} className={`${campo} tabular-nums ${rutCompleto && !rutValido ? "border-alert" : ""}`} value={rut} inputMode="text" autoComplete="off" placeholder="12.345.678-9" aria-invalid={rutCompleto && !rutValido} onChange={(e) => setRut(mascaraRut(e.target.value))} />
         </label>
-        <label className="grid gap-1 text-xs font-semibold text-muted">Nombre
+        <label className="grid gap-1 etiqueta">Nombre
           <input className={campo} value={nombre} autoComplete="off" onChange={(e) => { nombreTocado.current = true; setNombre(e.target.value); }} />
         </label>
-        <label className="grid gap-1 text-xs font-semibold text-muted">Servicio
+        <label className="grid gap-1 etiqueta">Servicio
           <select className={campo} value={servicio} onChange={(e) => setServicio(e.target.value)}>
             {servicios.length === 0 ? <option value="">Sin servicios</option> : null}
             {servicios.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
           </select>
         </label>
-        <label className="grid gap-1 text-xs font-semibold text-muted md:col-span-2 lg:col-span-1">Observación
+        <label className="grid gap-1 etiqueta md:col-span-2 lg:col-span-1">Observación
           <input className={campo} value={observacion} maxLength={300} autoComplete="off" onChange={(e) => setObservacion(e.target.value)} />
         </label>
-        <button type="submit" disabled={enviando} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-dark disabled:opacity-60">
+        <button type="submit" disabled={enviando} className="btn btn-oscuro">
           <UserPlus size={15} aria-hidden /> {enviando ? "Registrando…" : "Registrar"}
         </button>
       </div>
@@ -661,9 +661,9 @@ function RegistroSinHora({ inputRef, onRegistrado }: { inputRef: React.RefObject
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {error ? <span role="alert" className="font-semibold text-alert">{error}</span> : rutCompleto && !rutValido ? <span role="alert" className="font-semibold text-alert">RUT no válido</span> : null}
           {persona?.citaHoy ? (
-            <Link to={`/citas/${persona.citaHoy.id}`} className="rounded-full bg-[#e7eefc] px-2 py-0.5 font-semibold text-[#1e3a8a]">Cita hoy {persona.citaHoy.hora} · {persona.citaHoy.tramite}</Link>
+            <Link to={`/citas/${persona.citaHoy.id}`} className="badge">Cita hoy {persona.citaHoy.hora} · {persona.citaHoy.tramite}</Link>
           ) : null}
-          {persona && persona.visitas > 0 ? <span className="rounded-full bg-paper px-2 py-0.5 text-muted">{persona.visitas} {persona.visitas === 1 ? "visita" : "visitas"}{persona.ultimaVisita ? ` · última ${textoFecha(persona.ultimaVisita)}` : ""}</span> : null}
+          {persona && persona.visitas > 0 ? <span className="badge badge-neutro">{persona.visitas} {persona.visitas === 1 ? "visita" : "visitas"}{persona.ultimaVisita ? ` · última ${textoFecha(persona.ultimaVisita)}` : ""}</span> : null}
         </div>
       ) : null}
     </form>
@@ -680,11 +680,11 @@ function coincide(cita: Cita, estado: string, fecha: string, ahora: Date): boole
 }
 
 function etiquetaCita(cita: Cita, fecha: string, ahora: Date): { texto: string; tono: string; fila: string } {
-  if (cita.atencion_at) return { texto: "Atendido", tono: "bg-[#e5f6ec] text-[#146c43]", fila: "text-muted" };
-  if (cita.estado === "AGENDADA" && !bloquePosterior(fecha, cita.hora, ahora)) return { texto: "Sin marcar", tono: "bg-[#fbe9e7] text-alert", fila: "" };
-  if (cita.estado === "AGENDADA") return { texto: "Por llegar", tono: "bg-[#eef1f5] text-[#41536b]", fila: "" };
-  if (cita.estado === "ASISTIO") return { texto: "En espera", tono: "bg-[#fff1dc] text-[#9a5b00]", fila: "bg-[#fffbf3]" };
-  if (cita.estado === "ATRASADO") return { texto: "Atrasado", tono: "bg-[#ffe7c2] text-[#8a4b00]", fila: "bg-[#fffbf3]" };
-  if (cita.estado === "NO_ASISTIO") return { texto: "No asistió", tono: "bg-[#eef1f5] text-[#586a80]", fila: "text-muted" };
+  if (cita.atencion_at) return { texto: "Atendido", tono: "bg-ok-bg text-ok", fila: "text-muted" };
+  if (cita.estado === "AGENDADA" && !bloquePosterior(fecha, cita.hora, ahora)) return { texto: "Sin marcar", tono: "bg-danger-bg text-alert", fila: "" };
+  if (cita.estado === "AGENDADA") return { texto: "Por llegar", tono: "bg-neutral-bg text-muted", fila: "" };
+  if (cita.estado === "ASISTIO") return { texto: "En espera", tono: "bg-warn-bg text-warn", fila: "bg-warn-bg/50" };
+  if (cita.estado === "ATRASADO") return { texto: "Atrasado", tono: "bg-warn-bg text-warn", fila: "bg-warn-bg/50" };
+  if (cita.estado === "NO_ASISTIO") return { texto: "No asistió", tono: "bg-neutral-bg text-muted", fila: "text-muted" };
   return { texto: cita.estado, tono: "bg-paper", fila: "" };
 }

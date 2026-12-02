@@ -16,12 +16,12 @@ export function Marca({ compacta = false }: { compacta?: boolean }) {
 export function Aviso({ tono = "error", children }: { tono?: "error" | "ok" | "info"; children: ReactNode }) {
   const clases =
     tono === "ok"
-      ? "border-pine bg-emerald-50 text-pine-dark"
+      ? "border-[#9fd3b4] bg-ok-bg text-ok"
       : tono === "info"
-        ? "border-sky bg-sky-50 text-sky"
-        : "border-alert bg-red-50 text-alert";
+        ? "border-[#b9c9f5] bg-info-bg text-info"
+        : "border-[#efb4ac] bg-danger-bg text-alert";
   return (
-    <p role="alert" className={`border px-3 py-2 text-sm ${clases}`}>
+    <p role="alert" className={`rounded-control border px-3 py-2 txt-sm ${clases}`}>
       {children}
     </p>
   );
@@ -30,12 +30,12 @@ export function Aviso({ tono = "error", children }: { tono?: "error" | "ok" | "i
 export function Campo({ id, etiqueta, ayuda, children }: { id: string; etiqueta: ReactNode; ayuda?: string; children: ReactNode }) {
   return (
     <div className="grid gap-1">
-      <label htmlFor={id} className="text-sm font-semibold">
+      <label htmlFor={id} className="etiqueta">
         {etiqueta}
       </label>
       {children}
       {ayuda ? (
-        <p id={`${id}-ayuda`} className="text-sm text-muted">
+        <p id={`${id}-ayuda`} className="txt-xs text-muted">
           {ayuda}
         </p>
       ) : null}
@@ -43,8 +43,7 @@ export function Campo({ id, etiqueta, ayuda, children }: { id: string; etiqueta:
   );
 }
 
-export const claseCampo =
-  "h-10 w-full rounded-lg border border-line bg-white px-3 text-sm text-ink transition-colors outline-none hover:border-[#b8c8dd] focus:border-sky disabled:bg-paper disabled:text-muted";
+export const claseCampo = "campo";
 
 export function Boton({
   children,
@@ -57,12 +56,7 @@ export function Boton({
   variante?: "primario" | "secundario" | "peligro";
   onClick?: () => void;
 }) {
-  const clases =
-    variante === "peligro"
-      ? "bg-alert text-white hover:bg-[#9b1d14]"
-      : variante === "secundario"
-        ? "border border-line bg-white text-ink hover:bg-paper"
-        : "bg-pine text-white hover:bg-pine-dark";
+  const clases = variante === "peligro" ? "btn-peligro" : variante === "secundario" ? "btn-secundario" : "btn-oscuro";
   return (
     <button type={tipo} onClick={onClick} className={`btn ${clases}`}>
       {children}
@@ -91,26 +85,34 @@ export function Estado({ valor }: { valor: string }) {
     ANULADA: "Anulada",
   };
   return (
-    <span className={`inline-flex h-6 items-center rounded-full px-2 text-[11px] font-semibold ${tonoEstado(valor)}`}>
+    <span className={`badge ${claseBadgeEstado(valor)}`}>
       {texto[valor] ?? valor}
     </span>
   );
 }
 
+export function claseBadgeEstado(valor: string): string {
+  if (valor === "ASISTIO") return "badge-ok";
+  if (valor === "NO_ASISTIO") return "badge-neutro";
+  if (valor === "ATRASADO") return "badge-aviso";
+  if (valor === "CANCELADA" || valor === "ANULADA") return "badge-peligro";
+  return "";
+}
+
 export function tonoEstado(valor: string): string {
-  if (valor === "ASISTIO") return "bg-[#e5f6ec] text-[#146c43]";
-  if (valor === "NO_ASISTIO") return "bg-[#eef1f5] text-[#586a80]";
-  if (valor === "ATRASADO") return "bg-[#fff1dc] text-[#9a5b00]";
-  if (valor === "CANCELADA" || valor === "ANULADA") return "bg-[#f8e8e6] text-alert";
-  return "bg-[#e7eefc] text-[#1e3a8a]";
+  if (valor === "ASISTIO") return "bg-ok-bg text-ok";
+  if (valor === "NO_ASISTIO") return "bg-neutral-bg text-muted";
+  if (valor === "ATRASADO") return "bg-warn-bg text-warn";
+  if (valor === "CANCELADA" || valor === "ANULADA") return "bg-danger-bg text-alert";
+  return "bg-info-bg text-info";
 }
 
 export function Cargando({ texto }: { texto: string }) {
-  return <p className="text-muted">{texto}</p>;
+  return <p className="txt-sm text-muted">{texto}</p>;
 }
 
 export function Vacio({ texto }: { texto: string }) {
-  return <p className="rounded-lg border border-dashed border-line bg-card px-4 py-6 text-muted">{texto}</p>;
+  return <p className="vacio">{texto}</p>;
 }
 
 export function Esqueleto() {
@@ -148,7 +150,7 @@ export function Toaster() {
   return (
     <div className="pointer-events-none fixed right-4 bottom-4 z-50 grid w-[min(24rem,calc(100%-2rem))] gap-2" aria-live="polite">
       {avisos.map((aviso) => (
-        <p key={aviso.id} role="status" className={`pointer-events-auto rounded-lg border px-3 py-2 text-sm shadow ${aviso.tono === "ok" ? "border-pine bg-white" : "border-alert bg-white text-alert"}`}>
+        <p key={aviso.id} role="status" className={`pointer-events-auto rounded-control border bg-white px-3 py-2 txt-sm shadow-[var(--shadow-pop)] ${aviso.tono === "ok" ? "border-[#9fd3b4]" : "border-[#efb4ac] text-alert"}`}>
           {aviso.mensaje}
         </p>
       ))}
@@ -198,20 +200,20 @@ export function Tabla<T extends { id: string }>({
   if (filas.length === 0) return <Vacio texto={vacio} />;
   return (
     <div className="grid gap-3">
-      <label className="grid max-w-sm gap-1 text-sm font-semibold">
+      <label className="etiqueta grid max-w-sm gap-1">
         Buscar en la tabla
         <input className={claseCampo} value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Nombre, hora, trámite…" />
       </label>
-      <div className="overflow-x-auto rounded-lg border border-line bg-card">
-        <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
+      <div className="tabla-marco">
+        <table className="tabla min-w-[36rem]">
           <caption className="sr-only">{etiqueta}</caption>
           <thead className="bg-paper">
             <tr>
               {columnas.map((columna) => (
-                <th key={columna.id} scope="col" aria-sort={orden === columna.id ? (direccion === "asc" ? "ascending" : "descending") : "none"} className="px-3 py-2">
+                <th key={columna.id} scope="col" aria-sort={orden === columna.id ? (direccion === "asc" ? "ascending" : "descending") : "none"} >
                   <button
                     type="button"
-                    className="font-semibold underline decoration-transparent hover:decoration-ink"
+                    className="font-semibold uppercase tracking-[0.04em] hover:text-ink"
                     onClick={() => {
                       if (orden === columna.id) setDireccion((prev) => (prev === "asc" ? "desc" : "asc"));
                       else { setOrden(columna.id); setDireccion("asc"); }
@@ -225,11 +227,11 @@ export function Tabla<T extends { id: string }>({
           </thead>
           <tbody>
             {vista.length === 0 ? (
-              <tr><td className="px-3 py-4 text-muted" colSpan={columnas.length}>Ninguna fila coincide con la búsqueda.</td></tr>
+              <tr><td className="text-muted" colSpan={columnas.length}>Ninguna fila coincide con la búsqueda.</td></tr>
             ) : vista.map((fila) => (
-              <tr key={fila.id} className="border-t border-line">
+              <tr key={fila.id}>
                 {columnas.map((columna) => (
-                  <td key={columna.id} className="px-3 py-2">{columna.celda ? columna.celda(fila) : columna.valor(fila)}</td>
+                  <td key={columna.id}>{columna.celda ? columna.celda(fila) : columna.valor(fila)}</td>
                 ))}
               </tr>
             ))}
@@ -239,9 +241,9 @@ export function Tabla<T extends { id: string }>({
       <div className="flex items-center justify-between text-sm">
         <p className="text-muted">{filtradas.length} filas</p>
         <div className="flex gap-2">
-          <button type="button" className="rounded-md border border-line px-3 py-1" disabled={pagina === 0} onClick={() => setPagina((n) => n - 1)}>Anterior</button>
+          <button type="button" className="btn btn-secundario btn-sm" disabled={pagina === 0} onClick={() => setPagina((n) => n - 1)}>Anterior</button>
           <span>{pagina + 1} / {paginas}</span>
-          <button type="button" className="rounded-md border border-line px-3 py-1" disabled={pagina + 1 >= paginas} onClick={() => setPagina((n) => n + 1)}>Siguiente</button>
+          <button type="button" className="btn btn-secundario btn-sm" disabled={pagina + 1 >= paginas} onClick={() => setPagina((n) => n + 1)}>Siguiente</button>
         </div>
       </div>
     </div>
@@ -257,7 +259,7 @@ export function Docs({ cargados, requeridos, compacto = false }: { cargados?: nu
   return (
     <span
       title={completo ? "Documentos completos" : `Faltan ${total - listos} documentos`}
-      className={`inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${completo ? "bg-[#e5f6ec] text-[#146c43]" : "bg-[#fff1dc] text-[#9a5b00]"}`}
+      className={`badge ${completo ? "badge-ok" : "badge-aviso"}`}
     >
       {compacto ? null : "Docs "}{listos}/{total}
     </span>

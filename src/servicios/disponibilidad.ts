@@ -57,6 +57,8 @@ export interface DiaLibre {
   ocupados: number;
   atendidas: number;
   feriado: boolean;
+  /** Cupos que quedan en el día contando también las horas que ya pasaron (0 si el día está cerrado). */
+  restante: number;
 }
 
 export async function diasLaborables(db: D1Database, agenda?: string): Promise<number[]> {
@@ -143,6 +145,7 @@ export async function libresPorDia(db: D1Database, ahora: Date, mes: string): Pr
       ocupados: Number(fila.ocupados),
       atendidas: Number(fila.atendidas),
       feriado: Number(fila.feriado) === 1,
+      restante: cerrado ? 0 : resto,
     };
   });
 }

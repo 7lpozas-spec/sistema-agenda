@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { Aviso, Campo, claseCampo } from "../ui";
 
 export function Login() {
   const { usuario, listo, recargar } = useAuth();
@@ -47,54 +48,16 @@ export function Login() {
       </section>
       <div className="login-form-area">
         <div className="w-full max-w-[400px]">
-          <form
-            onSubmit={enviar}
-            className="superficie mt-3 grid gap-5 p-6 sm:p-8"
-            noValidate
-          >
-            <h1 className="page-title">Ingreso</h1>
-            {error ? (
-              <p
-                role="alert"
-                className="rounded-lg bg-red-50 px-3 py-2 text-sm text-alert"
-              >
-                {error}
-              </p>
-            ) : null}
-            <label
-              className="grid gap-1.5 text-sm font-medium"
-              htmlFor="correo"
-            >
-              Correo
-              <input
-                id="correo"
-                className="h-11 rounded-lg border border-line px-3 text-base font-normal outline-none focus:border-ink"
-                type="email"
-                autoComplete="username"
-                required
-                value={correo}
-                onChange={(e) => setCorreo(e.target.value)}
-              />
-            </label>
-            <label
-              className="grid gap-1.5 text-sm font-medium"
-              htmlFor="contrasena"
-            >
-              Contraseña
-              <input
-                id="contrasena"
-                className="h-11 rounded-lg border border-line px-3 text-base font-normal outline-none focus:border-ink"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={contrasena}
-                onChange={(e) => setContrasena(e.target.value)}
-              />
-            </label>
-            <button
-              className="mt-1 h-11 rounded-lg bg-sky text-sm font-semibold text-white disabled:opacity-60"
-              disabled={enviando}
-            >
+          <form onSubmit={enviar} className="superficie grid gap-4 p-6 shadow-[var(--shadow-pop)] sm:p-8" noValidate>
+            <h1 className="txt-lg font-semibold">Ingreso</h1>
+            {error ? <Aviso>{error}</Aviso> : null}
+            <Campo id="correo" etiqueta="Correo">
+              <input id="correo" className={claseCampo} type="email" autoComplete="username" required value={correo} onChange={(e) => setCorreo(e.target.value)} />
+            </Campo>
+            <Campo id="contrasena" etiqueta="Contraseña">
+              <input id="contrasena" className={claseCampo} type="password" autoComplete="current-password" required value={contrasena} onChange={(e) => setContrasena(e.target.value)} />
+            </Campo>
+            <button className="btn btn-primario mt-2" disabled={enviando}>
               {enviando ? "Entrando…" : "Entrar"}
             </button>
           </form>

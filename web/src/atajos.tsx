@@ -37,7 +37,7 @@ export function Ayuda({ abierta, ayuda, onCerrar }: { abierta: boolean; ayuda: A
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-[#141b2b]/45 px-4" onClick={onCerrar}>
       <section className="superficie grid w-full max-w-sm gap-2 p-4" onClick={(evento) => evento.stopPropagation()}>
-        <h2 className="text-lg font-semibold">Atajos</h2>
+        <h2 className="txt-lg font-semibold">Atajos</h2>
         <ul className="grid gap-1 text-sm">
           {ayuda.map((fila) => (
             <li key={fila.tecla} className="flex justify-between gap-3">
