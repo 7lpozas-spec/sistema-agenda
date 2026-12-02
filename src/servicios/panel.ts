@@ -1,7 +1,7 @@
 import { cantidadDocumentosRequeridos, type AgendaId, type Rol } from "../domain/catalogo";
 import { agendasDeCitas, puedeCrearCita, puedeExportar, puedeVerCupos, vistaDe } from "../domain/permisos";
 import { sumarDias } from "../domain/tiempo";
-import { cuposDesdeAhora, diasLaborables, feriadosDelMes, libresPorDia } from "./disponibilidad";
+import { cuposDesdeAhora, diasLaborables, feriadosDelMes, libresPorDia, type CupoLibre } from "./disponibilidad";
 import { armarEstadisticas, type Estadisticas } from "./estadisticas";
 
 export interface FilaActividad {
@@ -186,7 +186,10 @@ export async function armarPanel(
   mes: string,
   ahora: Date,
   hoy: string,
+  detalle = false,
 ): Promise<Panel> {
+  // Los rankings y la actividad se piden solo al abrir «Más estadísticas»: son las consultas que más filas leen.
+  const vacio = <T,>() => Promise.resolve({ results: [] as T[] } as unknown as D1Result<T>);
   const agendas = agendasDeCitas(rol);
   const claves = marcas(agendas);
   const vista = vistaDe(rol);
@@ -194,7 +197,59 @@ export async function armarPanel(
   const anteriorDesde = sumarDias(desde, -largo);
   const anteriorHasta = sumarDias(desde, -1);
   const agendaKpi = rol === "INSTRUCTOR" || rol === "OPERADOR_AGENDA" ? (rol === "INSTRUCTOR" ? "PRIMERA_VEZ" : "GENERAL") : null;
-  const [hoyConteo, periodo, anterior, citasHoy, flujo, proximos, espera, actividad, inasistencias, repetidas, tramites, ocupacion, mesDias, feriados, laborables] = await Promise.all([
+  const leerRecientes = () => db.prepare(
+    `SELECT at, quien, accion, persona, agenda, fecha, hora FROM (
+       SELECT * FROM (
+         SELECT c.creado_at AS at, COALESCE(u.nombre, 'Sin registro') AS quien, 'Creó' AS accion,
+                ci.apellidos || ', ' || ci.nombres AS persona, c.agenda_id AS agenda, c.fecha, c.hora
+         FROM citas c LEFT JOIN usuarios u ON u.id = c.creado_por JOIN ciudadanos ci ON ci.id = c.ciudadano_id
+         WHERE c.agenda_id IN (${claves})
+         ORDER BY c.creado_at DESC LIMIT 8
+       )
+       UNION ALL
+       SELECT * FROM (
+         SELECT COALESCE(c.asistencia_at, c.actualizado_at) AS at, COALESCE(u.nombre, 'Sin registro') AS quien, 'Asistencia' AS accion,
+                ci.apellidos || ', ' || ci.nombres AS persona, c.agenda_id AS agenda, c.fecha, c.hora
+         FROM citas c LEFT JOIN usuarios u ON u.id = c.asistencia_marcada_por JOIN ciudadanos ci ON ci.id = c.ciudadano_id
+         WHERE c.asistencia_marcada_por IS NOT NULL AND c.agenda_id IN (${claves})
+         ORDER BY COALESCE(c.asistencia_at, c.actualizado_at) DESC LIMIT 8
+       )
+       ${vista === "recepcion" || vista === "admin" ? `UNION ALL
+       SELECT * FROM (
+         SELECT a.llegada_at AS at, COALESCE(u.nombre, 'Sin registro') AS quien, 'Registró sin hora' AS accion, a.nombre AS persona, 'MESON' AS agenda, a.fecha, '' AS hora
+         FROM atenciones_meson a LEFT JOIN usuarios u ON u.id = a.registrado_por
+         ORDER BY a.llegada_at DESC LIMIT 8
+       )` : ""}
+     ) ORDER BY at DESC LIMIT 8`,
+  ).bind(...agendas, ...agendas).all<Reciente>();
+  const leerHuecos = async () => {
+    const huecos: { agenda: string; proxima: CupoLibre | null; siguientes: CupoLibre[] }[] = [];
+    if (!(puedeVerCupos(rol) && vista !== "recepcion")) return huecos;
+    const visibles = rol === "INSTRUCTOR" ? (["PRIMERA_VEZ"] as const) : (["GENERAL", "PRIMERA_VEZ"] as const);
+    const listas = await Promise.all(visibles.map((agenda) => cuposDesdeAhora(db, agenda, ahora, { limite: 4 })));
+    visibles.forEach((agenda, n) => huecos.push({ agenda, proxima: listas[n][0] ?? null, siguientes: listas[n].slice(1, 4) }));
+    return huecos;
+  };
+  const leerKpis = async () => vista === "recepcion" ? null : (await armarEstadisticas(db, {
+    desde, hasta, agenda: agendaKpi, tipo: null, hoy,
+  }, true)).kpis;
+  const leerPorAgenda = async () => vista === "admin"
+    ? (await db.prepare(
+      `SELECT agenda_id AS agenda,
+              SUM(CASE WHEN estado NOT IN ('CANCELADA','ANULADA') THEN 1 ELSE 0 END) AS total,
+              SUM(CASE WHEN estado = 'ASISTIO' THEN 1 ELSE 0 END) AS asistieron,
+              SUM(CASE WHEN estado = 'NO_ASISTIO' THEN 1 ELSE 0 END) AS noAsistieron,
+              SUM(CASE WHEN estado = 'ATRASADO' THEN 1 ELSE 0 END) AS atrasados
+       FROM citas WHERE fecha >= ? AND fecha <= ? GROUP BY agenda_id`,
+    ).bind(desde, hasta).all<{ agenda: string; total: number; asistieron: number; noAsistieron: number; atrasados: number }>()).results.map((fila) => ({
+      agenda: fila.agenda,
+      total: num(fila.total),
+      asistieron: num(fila.asistieron),
+      noAsistieron: num(fila.noAsistieron),
+      atrasados: num(fila.atrasados),
+    }))
+    : [];
+  const [hoyConteo, periodo, anterior, citasHoy, flujo, proximos, espera, actividad, inasistencias, repetidas, tramites, ocupacion, mesDias, feriados, laborables, recientesRaw, huecos, kpis, porAgenda] = await Promise.all([
     conteoEstado(db, hoy, hoy, agendas),
     conteoEstado(db, desde, hasta, agendas),
     conteoEstado(db, anteriorDesde, anteriorHasta, agendas),
@@ -221,49 +276,38 @@ export async function armarPanel(
        FROM citas WHERE atencion_at IS NOT NULL AND asistencia_at IS NOT NULL
          AND fecha >= ? AND fecha <= ? AND agenda_id IN (${claves})`,
     ).bind(desde, hasta, ...agendas).first<{ minutos: number | null }>(),
-    actividadDe(db, desde, hasta, anteriorDesde, anteriorHasta, agendas),
-    db.prepare(
+    detalle ? actividadDe(db, desde, hasta, anteriorDesde, anteriorHasta, agendas) : Promise.resolve([] as FilaActividad[]),
+detalle ?     db.prepare(
       `SELECT ci.apellidos || ', ' || ci.nombres AS nombre, COUNT(*) AS n
        FROM citas c JOIN ciudadanos ci ON ci.id = c.ciudadano_id
        WHERE c.estado = 'NO_ASISTIO' AND c.fecha >= ? AND c.fecha <= ? AND c.agenda_id IN (${claves})
        GROUP BY c.ciudadano_id ORDER BY n DESC LIMIT 5`,
-    ).bind(desde, hasta, ...agendas).all<{ nombre: string; n: number }>(),
-    db.prepare(
+    ).bind(desde, hasta, ...agendas).all<{ nombre: string; n: number }>() : vacio<{ nombre: string; n: number }>(),
+detalle ?     db.prepare(
       `SELECT ci.apellidos || ', ' || ci.nombres AS nombre, COUNT(*) AS n
        FROM citas c JOIN ciudadanos ci ON ci.id = c.ciudadano_id
        WHERE c.estado NOT IN ('CANCELADA','ANULADA') AND c.fecha >= ? AND c.fecha <= ? AND c.agenda_id IN (${claves})
        GROUP BY c.ciudadano_id HAVING COUNT(*) >= 2 ORDER BY n DESC LIMIT 5`,
-    ).bind(desde, hasta, ...agendas).all<{ nombre: string; n: number }>(),
-    db.prepare(
+    ).bind(desde, hasta, ...agendas).all<{ nombre: string; n: number }>() : vacio<{ nombre: string; n: number }>(),
+detalle ?     db.prepare(
       `SELECT t.nombre, COUNT(c.id) AS citas FROM tipos_tramite t
        LEFT JOIN citas c ON c.tipo_tramite_id = t.id AND c.fecha >= ? AND c.fecha <= ?
          AND c.estado NOT IN ('CANCELADA','ANULADA') AND c.agenda_id IN (${claves})
        GROUP BY t.id HAVING COUNT(c.id) > 0 ORDER BY citas DESC LIMIT 5`,
-    ).bind(desde, hasta, ...agendas).all<{ nombre: string; citas: number }>(),
-    db.prepare(
+    ).bind(desde, hasta, ...agendas).all<{ nombre: string; citas: number }>() : vacio<{ nombre: string; citas: number }>(),
+detalle ?     db.prepare(
       `SELECT hora, COUNT(*) AS citas FROM citas
        WHERE fecha >= ? AND fecha <= ? AND estado NOT IN ('CANCELADA','ANULADA') AND agenda_id IN (${claves})
        GROUP BY hora ORDER BY citas DESC LIMIT 6`,
-    ).bind(desde, hasta, ...agendas).all<{ hora: string; citas: number }>(),
+    ).bind(desde, hasta, ...agendas).all<{ hora: string; citas: number }>() : vacio<{ hora: string; citas: number }>(),
     libresPorDia(db, ahora, mes),
     feriadosDelMes(db, mes),
     diasLaborables(db),
+    detalle ? leerRecientes() : vacio<Reciente>(),
+    leerHuecos(),
+    leerKpis(),
+    leerPorAgenda(),
   ]);
-  const recientesRaw = await db.prepare(
-    `SELECT c.creado_at AS at, COALESCE(u.nombre, 'Sin registro') AS quien, 'Creó' AS accion,
-            ci.apellidos || ', ' || ci.nombres AS persona, c.agenda_id AS agenda, c.fecha, c.hora
-     FROM citas c LEFT JOIN usuarios u ON u.id = c.creado_por JOIN ciudadanos ci ON ci.id = c.ciudadano_id
-     WHERE c.agenda_id IN (${claves})
-     UNION ALL
-     SELECT COALESCE(c.asistencia_at, c.actualizado_at) AS at, COALESCE(u.nombre, 'Sin registro'), 'Asistencia',
-            ci.apellidos || ', ' || ci.nombres, c.agenda_id, c.fecha, c.hora
-     FROM citas c LEFT JOIN usuarios u ON u.id = c.asistencia_marcada_por JOIN ciudadanos ci ON ci.id = c.ciudadano_id
-     WHERE c.asistencia_marcada_por IS NOT NULL AND c.agenda_id IN (${claves})
-     ${vista === "recepcion" || vista === "admin" ? `UNION ALL
-     SELECT a.llegada_at, COALESCE(u.nombre, 'Sin registro'), 'Registró sin hora', a.nombre, 'MESON', a.fecha, ''
-     FROM atenciones_meson a LEFT JOIN usuarios u ON u.id = a.registrado_por` : ""}
-     ORDER BY 1 DESC LIMIT 8`,
-  ).bind(...agendas, ...agendas).all<Reciente>();
   const listaHoy = citasHoy.results.map((cita) => {
     const { tipo_tramite_id, requiere_carnet, requiere_licencia, ...resto } = cita;
     return {
@@ -273,33 +317,6 @@ export async function armarPanel(
     };
   });
   const proxima = listaHoy.find((cita) => cita.estado === "AGENDADA") ?? null;
-  const huecos = [];
-  if (puedeVerCupos(rol) && vista !== "recepcion") {
-    const visibles = rol === "INSTRUCTOR" ? (["PRIMERA_VEZ"] as const) : rol === "OPERADOR_AGENDA" ? (["GENERAL", "PRIMERA_VEZ"] as const) : (["GENERAL", "PRIMERA_VEZ"] as const);
-    for (const agenda of visibles) {
-      const filas = await cuposDesdeAhora(db, agenda, ahora, { limite: 4 });
-      huecos.push({ agenda, proxima: filas[0] ?? null, siguientes: filas.slice(1, 4) });
-    }
-  }
-  const kpis = vista === "recepcion" ? null : (await armarEstadisticas(db, {
-    desde, hasta, agenda: agendaKpi, tipo: null, hoy,
-  })).kpis;
-  const porAgenda = vista === "admin"
-    ? (await db.prepare(
-      `SELECT agenda_id AS agenda,
-              SUM(CASE WHEN estado NOT IN ('CANCELADA','ANULADA') THEN 1 ELSE 0 END) AS total,
-              SUM(CASE WHEN estado = 'ASISTIO' THEN 1 ELSE 0 END) AS asistieron,
-              SUM(CASE WHEN estado = 'NO_ASISTIO' THEN 1 ELSE 0 END) AS noAsistieron,
-              SUM(CASE WHEN estado = 'ATRASADO' THEN 1 ELSE 0 END) AS atrasados
-       FROM citas WHERE fecha >= ? AND fecha <= ? GROUP BY agenda_id`,
-    ).bind(desde, hasta).all<{ agenda: string; total: number; asistieron: number; noAsistieron: number; atrasados: number }>()).results.map((fila) => ({
-      agenda: fila.agenda,
-      total: num(fila.total),
-      asistieron: num(fila.asistieron),
-      noAsistieron: num(fila.noAsistieron),
-      atrasados: num(fila.atrasados),
-    }))
-    : [];
   const minutos = espera?.minutos;
   return {
     vista,

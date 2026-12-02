@@ -171,7 +171,7 @@ describe("criterios de aceptación", () => {
     });
     const id = (creada.json as { cita: { id: string } }).cita.id;
     const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, 0xff, 0xd9]);
-    const subida = await exports.default.fetch(`https://licencias.test/api/citas/${id}/foto?tipo=CEDULA`, {
+    const subida = await exports.default.fetch(`https://licencias.test/api/citas/${id}/foto?tipo=CARNET_FRENTE`, {
       method: "POST",
       headers: {
         origin: "https://licencias.test",
@@ -194,7 +194,7 @@ describe("criterios de aceptación", () => {
     expect(lecturaAudit?.n).toBe(1);
 
     const pendiente = await llamar(`/citas/${id}`, { sesion: admin });
-    expect((pendiente.json as { faltantes: string[] }).faltantes).toEqual(["CARNET_FRENTE", "CARNET_REVERSO", "LICENCIA_FRENTE", "LICENCIA_REVERSO"]);
+    expect((pendiente.json as { faltantes: string[] }).faltantes).toEqual(["CARNET_REVERSO", "LICENCIA_FRENTE", "LICENCIA_REVERSO"]);
     const bloqueado = await llamar(`/citas/${id}/comprobante.pdf`, { sesion: admin });
     expect(bloqueado.status).toBe(409);
     expect(JSON.stringify(bloqueado.json)).toContain("DOCUMENTOS_PENDIENTES");

@@ -1,10 +1,11 @@
 import { ArrowUpRight } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, fechaHoy } from "../api";
+import { cargarApi, fechaHoy, leerCache } from "../api";
+import { URL_PENDIENTES_EXAMEN, urlPanel, urlPanelInicial } from "../precarga";
 import { Fecha, diaSemanaIso, grillaLaborable, textoFecha } from "../fecha";
 import { Aviso, Docs, Esqueleto } from "../ui";
-import { useVivo } from "../vivo";
+import { useVivoAgrupado } from "../vivo";
 
 interface Hueco { fecha: string; hora: string; libres: number }
 interface DiaMes { agenda: string; fecha: string; libres: number; ocupados?: number; atendidas?: number; feriado?: boolean }
@@ -44,21 +45,20 @@ export function Inicio() {
   const [desde, setDesde] = useState(() => sumar(hoy, -21));
   const [hasta, setHasta] = useState(hoy);
   const [mes, setMes] = useState(hoy.slice(0, 7));
-  const [panel, setPanel] = useState<PanelConMeson | null>(null);
+  const [panel, setPanel] = useState<PanelConMeson | null>(() => leerCache<PanelConMeson>(urlPanelInicial()) ?? null);
   const [error, setError] = useState("");
 
-  const cargar = useCallback(() => {
-    const params = new URLSearchParams({ desde, hasta, mes });
-    void api<PanelConMeson>(`/api/panel?${params}`)
+  const cargar = useCallback((forzar = true) => {
+    void cargarApi<PanelConMeson>(urlPanel(desde, hasta, mes), forzar ? {} : { frescoMs: 3000 })
       .then((datos) => { setPanel(datos); setError(""); })
       .catch((falla: unknown) => setError(falla instanceof Error ? falla.message : "No se pudo cargar."));
   }, [desde, hasta, mes]);
 
   useEffect(() => {
     document.title = "Dashboard · Licencias Recoleta";
-    cargar();
+    cargar(false);
   }, [cargar]);
-  useVivo(useCallback(() => cargar(), [cargar]));
+  useVivoAgrupado(cargar);
 
   if (!panel && !error) return <Esqueleto />;
   const vista = panel?.vista ?? "operador";
@@ -91,25 +91,20 @@ export function Inicio() {
       {error ? <Aviso>{error}</Aviso> : null}
       {panel && vista === "recepcion" ? <Recepcion panel={panel} /> : null}
       {panel && vista === "instructor" ? <Instructor panel={panel} /> : null}
-      {panel && (vista === "operador" || vista === "admin") ? <Oficina panel={panel} /> : null}
-      {panel?.kpis ? <KpiFila kpis={panel.kpis} docs={panel.hoy.docsPendientes} destino={vista === "admin" ? "/atencion" : vista === "instructor" ? "/agenda/primera_vez" : "/agenda/general"} /> : null}
-      {panel && vista === "admin" ? (
-        <div className="grid gap-3 lg:grid-cols-2">
-          {panel.kpisPorAgenda.map((fila) => (
-            <article key={fila.agenda} className="superficie flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5">
-              <p className="text-sm font-semibold">{fila.agenda === "PRIMERA_VEZ" ? "Primera vez" : "General"}</p>
-              <p className="text-sm tabular-nums text-muted"><b className="text-ink">{fila.total}</b> citas · <b className="text-ink">{fila.asistieron}</b> asistencias · <b className="text-ink">{fila.noAsistieron}</b> inasistencias · <b className="text-ink">{fila.atrasados}</b> atrasos</p>
-            </article>
-          ))}
+      {panel && (vista === "operador" || vista === "admin") ? <Oficina panel={panel} admin={vista === "admin"} /> : null}
+      {panel?.kpis ? (
+        <div className="grid gap-1.5">
+          {vista === "instructor" ? null : <h2 className="text-sm font-semibold">Período</h2>}
+          <KpiFila kpis={panel.kpis} docs={vista === "instructor" ? panel.hoy.docsPendientes : undefined} destino="/agenda/primera_vez" />
         </div>
       ) : null}
-      {panel?.meson && vista === "admin" ? <MesonPeriodo meson={panel.meson.periodo} /> : null}
       {panel && vista !== "recepcion" ? (
         <div className={`grid gap-3 ${vista === "admin" ? "xl:grid-cols-2" : ""}`}>
           {(vista === "admin" ? ["GENERAL", "PRIMERA_VEZ"] : [vista === "instructor" ? "PRIMERA_VEZ" : "GENERAL"]).map((agenda) => (
             <Calendario
               key={agenda}
               nombre={agenda === "PRIMERA_VEZ" ? "Primera vez" : "General"}
+              ruta={agenda === "PRIMERA_VEZ" ? "primera_vez" : "general"}
               mes={mes}
               dias={panel.mes.dias.filter((dia) => dia.agenda === agenda)}
               laborables={panel.mes.laborables}
@@ -119,20 +114,101 @@ export function Inicio() {
           ))}
         </div>
       ) : null}
-      {panel && vista !== "recepcion" ? <Actividad panel={panel} /> : null}
-      {panel && vista !== "recepcion" ? <Relevantes panel={panel} /> : null}
+      {panel && vista !== "recepcion" ? <MasEstadisticas url={urlPanel(desde, hasta, mes)} admin={vista === "admin"} /> : null}
     </section>
   );
 }
 
-function Oficina({ panel }: { panel: Panel }) {
+function Oficina({ panel, admin }: { panel: Panel; admin: boolean }) {
   const general = panel.huecos.find((fila) => fila.agenda === "GENERAL");
   const primera = panel.huecos.find((fila) => fila.agenda === "PRIMERA_VEZ");
+  const proxima = panel.hoy.proxima;
   return (
-    <div className="grid gap-3 md:grid-cols-2">
-      {general ? <Tarjeta agenda="general" nombre="Agenda general" hueco={general} puedeAgendar={panel.puedeAgendar} /> : null}
-      {primera ? <Tarjeta agenda="primera_vez" nombre="Primera vez" hueco={primera} puedeAgendar={panel.puedeAgendar} /> : null}
+    <div className="grid gap-3">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,0.9fr)]">
+        <article className="superficie px-4 py-3">
+          <h2 className="mb-2 text-sm font-semibold">Hoy</h2>
+          <div className="grid grid-cols-4 gap-2 text-center">
+            <Cifra etiqueta="Citados" valor={panel.hoy.citados} grande />
+            <Cifra etiqueta="Llegaron" valor={panel.hoy.llegaron} grande />
+            <Cifra etiqueta="Faltan" valor={Math.max(0, panel.hoy.faltan)} grande />
+            <Cifra etiqueta="Atrasos" valor={panel.hoy.atrasados} grande tono={panel.hoy.atrasados > 0 ? "alerta" : undefined} />
+          </div>
+        </article>
+        <article className="superficie px-4 py-3">
+          <h2 className="mb-2 text-sm font-semibold">Próxima cita</h2>
+          {proxima ? (
+            <Link className="block min-w-0 rounded-lg hover:bg-paper" to={`/citas/${proxima.id}`}>
+              <span className="flex items-baseline gap-3">
+                <span className="text-2xl font-semibold tabular-nums">{proxima.hora}</span>
+                <span className="truncate font-semibold">{proxima.nombre}</span>
+              </span>
+              <span className="flex items-center gap-2 truncate text-xs text-muted">{proxima.tramite}<Docs cargados={proxima.docsCargados} requeridos={proxima.docsRequeridos} /></span>
+            </Link>
+          ) : <p className="text-2xl font-semibold text-muted">—</p>}
+        </article>
+        <Pendientes docs={panel.hoy.docsPendientes} examen={admin} />
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        {general ? <Tarjeta agenda="general" nombre="Agenda general" hueco={general} puedeAgendar={panel.puedeAgendar} /> : null}
+        {primera ? <Tarjeta agenda="primera_vez" nombre="Primera vez" hueco={primera} puedeAgendar={panel.puedeAgendar} /> : null}
+      </div>
     </div>
+  );
+}
+
+function Pendientes({ docs, examen }: { docs: number; examen: boolean }) {
+  const [pendientesExamen, setPendientesExamen] = useState<number | null>(() => leerCache<{ pendientes: unknown[] }>(URL_PENDIENTES_EXAMEN)?.pendientes.length ?? null);
+  const cargar = useCallback(() => {
+    if (!examen) return;
+    void cargarApi<{ pendientes: unknown[] }>(URL_PENDIENTES_EXAMEN, { frescoMs: 3000 }).then((datos) => setPendientesExamen(datos.pendientes.length)).catch(() => undefined);
+  }, [examen]);
+  useEffect(() => { cargar(); }, [cargar]);
+  useVivoAgrupado(cargar);
+  return (
+    <article className="superficie px-4 py-3">
+      <h2 className="mb-2 text-sm font-semibold">Pendientes</h2>
+      <div className={`grid gap-2 text-center ${examen ? "grid-cols-2" : ""}`}>
+        <Link to="/atencion" className="rounded-lg hover:bg-paper"><Cifra etiqueta="Documentos incompletos" valor={docs} grande tono={docs > 0 ? "aviso" : undefined} /></Link>
+        {examen ? <Link to="/agenda/primera_vez" className="rounded-lg hover:bg-paper"><Cifra etiqueta="Examen por agendar" valor={pendientesExamen ?? "—"} grande tono={(pendientesExamen ?? 0) > 0 ? "aviso" : undefined} /></Link> : null}
+      </div>
+    </article>
+  );
+}
+
+function MasEstadisticas({ url, admin }: { url: string; admin: boolean }) {
+  const [abierto, setAbierto] = useState(false);
+  const detalle = `${url}&detalle=1`;
+  const [panel, setPanel] = useState<PanelConMeson | null>(() => leerCache<PanelConMeson>(detalle) ?? null);
+  const cargar = useCallback(() => {
+    if (!abierto) return;
+    void cargarApi<PanelConMeson>(detalle, { frescoMs: 3000 }).then(setPanel).catch(() => undefined);
+  }, [abierto, detalle]);
+  useEffect(() => { cargar(); }, [cargar]);
+  useVivoAgrupado(cargar);
+  return (
+    <details className="superficie" onToggle={(e) => setAbierto((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer select-none px-4 py-2.5 text-sm font-semibold">Más estadísticas</summary>
+      {abierto ? (
+        panel ? (
+          <div className="grid gap-3 p-3 pt-1">
+            {admin ? (
+              <div className="grid gap-3 lg:grid-cols-2">
+                {panel.kpisPorAgenda.map((fila) => (
+                  <article key={fila.agenda} className="superficie flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5">
+                    <p className="text-sm font-semibold">{fila.agenda === "PRIMERA_VEZ" ? "Primera vez" : "General"}</p>
+                    <p className="text-sm tabular-nums text-muted"><b className="text-ink">{fila.total}</b> citas · <b className="text-ink">{fila.asistieron}</b> asistencias · <b className="text-ink">{fila.noAsistieron}</b> inasistencias · <b className="text-ink">{fila.atrasados}</b> atrasos</p>
+                  </article>
+                ))}
+              </div>
+            ) : null}
+            {admin && panel.meson ? <MesonPeriodo meson={panel.meson.periodo} /> : null}
+            <Actividad panel={panel} />
+            <Relevantes panel={panel} />
+          </div>
+        ) : <div className="p-3"><Esqueleto /></div>
+      ) : null}
+    </details>
   );
 }
 
@@ -164,10 +240,11 @@ function Instructor({ panel }: { panel: Panel }) {
   );
 }
 
-function Cifra({ etiqueta, valor }: { etiqueta: string; valor: number | string }) {
+function Cifra({ etiqueta, valor, grande, tono }: { etiqueta: string; valor: number | string; grande?: boolean; tono?: "aviso" | "alerta" }) {
+  const color = tono === "alerta" ? "text-alert" : tono === "aviso" ? "text-[#9a5b00]" : "";
   return (
     <div>
-      <p className="text-lg font-semibold tabular-nums">{valor}</p>
+      <p className={`${grande ? "text-2xl" : "text-lg"} font-semibold tabular-nums ${color}`}>{valor}</p>
       <p className="text-[11px] text-muted">{etiqueta}</p>
     </div>
   );
@@ -360,7 +437,7 @@ function Tarjeta({ agenda, nombre, hueco, puedeAgendar }: { agenda: string; nomb
   );
 }
 
-function KpiFila({ kpis, docs, destino }: { kpis: Kpis; docs: number; destino: string }) {
+function KpiFila({ kpis, docs, destino }: { kpis: Kpis; docs?: number; destino: string }) {
   const filas = [
     ["Agendadas", kpis.total, kpis.total, kpis.anterior.total],
     ["Asistencia", kpis.asistieron, kpis.asistieron, kpis.anterior.asistieron],
@@ -370,11 +447,13 @@ function KpiFila({ kpis, docs, destino }: { kpis: Kpis; docs: number; destino: s
     ["Cancelaciones", kpis.canceladas, kpis.canceladas, kpis.anterior.canceladas],
   ] as const;
   return (
-    <div className="superficie grid grid-cols-3 divide-line sm:grid-cols-7 sm:divide-x">
-      <Link to={destino} className="order-last px-3 py-2 hover:bg-paper">
-        <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-muted">Docs pendientes hoy</p>
-        <p className={`text-xl font-semibold tabular-nums ${docs > 0 ? "text-[#9a5b00]" : ""}`}>{docs}</p>
-      </Link>
+    <div className={`superficie grid grid-cols-3 divide-line ${docs === undefined ? "sm:grid-cols-6" : "sm:grid-cols-7"} sm:divide-x`}>
+      {docs === undefined ? null : (
+        <Link to={destino} className="order-last px-3 py-2 hover:bg-paper">
+          <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-muted">Docs pendientes hoy</p>
+          <p className={`text-xl font-semibold tabular-nums ${docs > 0 ? "text-[#9a5b00]" : ""}`}>{docs}</p>
+        </Link>
+      )}
       {filas.map(([etiqueta, valor, comparado, antes]) => (
         <article key={etiqueta} className="px-3 py-2">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{etiqueta}</p>
@@ -452,36 +531,56 @@ function Lista({ titulo, filas }: { titulo: string; filas: string[][] }) {
 }
 
 
-function Calendario({ nombre, mes, dias, laborables, feriados, onMes }: { nombre: string; mes: string; dias: DiaMes[]; laborables: number[]; feriados: string[]; onMes: (delta: number) => void }) {
+function Calendario({ nombre, ruta, mes, dias, laborables, feriados, onMes }: { nombre: string; ruta: string; mes: string; dias: DiaMes[]; laborables: number[]; feriados: string[]; onMes: (delta: number) => void }) {
   const mapa = new Map(dias.map((dia) => [dia.fecha, dia]));
   const hoy = fechaHoy();
   const grilla = grillaLaborable(mes, [1, 2, 3, 4, 5, 6, 7]);
+  const nombreMes = new Intl.DateTimeFormat("es-CL", { month: "long", timeZone: "UTC" }).format(new Date(`${mes}-01T00:00:00Z`));
+  const titulo = `${nombreMes.charAt(0).toUpperCase()}${nombreMes.slice(1)} ${mes.slice(0, 4)}`;
   return (
     <article className="superficie p-3">
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-2 flex items-center gap-2">
         <h2 className="text-sm font-semibold">{nombre}</h2>
-        <div className="flex gap-1">
-          <button type="button" className="h-9 w-9 rounded-lg border border-line" aria-label="Mes anterior" onClick={() => onMes(-1)}>‹</button>
-          <button type="button" className="h-9 w-9 rounded-lg border border-line" aria-label="Mes siguiente" onClick={() => onMes(1)}>›</button>
+        <span className="text-sm text-muted">{titulo}</span>
+        <div className="ml-auto flex gap-1">
+          <button type="button" className="h-9 w-9 rounded-lg border border-line hover:bg-paper" aria-label="Mes anterior" onClick={() => onMes(-1)}>‹</button>
+          <button type="button" className="h-9 w-9 rounded-lg border border-line hover:bg-paper" aria-label="Mes siguiente" onClick={() => onMes(1)}>›</button>
         </div>
       </div>
-      <div className="grid gap-1 text-center text-[11px] font-medium uppercase text-muted" style={{ gridTemplateColumns: `repeat(${grilla.etiquetas.length}, minmax(0,1fr))` }}>
+      <div className="grid gap-1 text-center text-[11px] font-medium uppercase text-muted" style={{ gridTemplateColumns: "repeat(7, minmax(0,1fr))" }}>
         {grilla.etiquetas.map((dia) => <span key={dia}>{dia}</span>)}
       </div>
-      <div className="cal-compacto mt-1 grid gap-1" style={{ gridTemplateColumns: `repeat(${grilla.etiquetas.length}, minmax(0,1fr))` }}>
+      <div className="mt-1 grid gap-1" style={{ gridTemplateColumns: "repeat(7, minmax(0,1fr))" }}>
         {grilla.celdas.map((fecha, indice) => {
           if (!fecha) return <span key={`v-${indice}`} />;
           const dia = mapa.get(fecha);
           const libres = dia?.libres ?? 0;
+          const capacidad = libres + (dia?.ocupados ?? 0);
           const pasado = fecha < hoy;
           const laboral = laborables.includes(diaSemanaIso(fecha));
           const feriado = feriados.includes(fecha) || Boolean(dia?.feriado);
-          const ocupacion = (dia?.atendidas ?? 0) > 0 ? dia?.atendidas ?? 0 : dia?.ocupados ?? 0;
-          const clase = feriado ? "cal-feriado" : !laboral ? "cal-cerrado" : pasado ? "cal-pasado" : libres > 0 ? "cal-libre" : "cal-vacio";
-          const detalle = feriado ? "Feriado" : !laboral ? "—" : pasado ? String(ocupacion) : `${libres} libres`;
-          return <div key={fecha} className={`cal-dia ${clase} ${fecha === hoy ? "is-today" : ""}`}><span className="font-medium">{Number(fecha.slice(8))}</span><span className="cal-meta">{detalle}</span></div>;
+          const atendidas = (dia?.atendidas ?? 0) > 0 ? dia?.atendidas ?? 0 : dia?.ocupados ?? 0;
+          const cerrado = feriado || !laboral || capacidad === 0;
+          const estado = pasado ? "pasado" : cerrado ? "cerrado" : libres === 0 ? "lleno" : libres / capacidad <= 0.25 ? "pocos" : "libre";
+          const etiqueta = `${textoFecha(fecha)}: ${feriado ? "feriado" : cerrado ? "sin horas" : pasado ? `${atendidas} citas` : `${libres} libres`}`;
+          const contenido = (
+            <>
+              <span className="mes-num">{Number(fecha.slice(8))}</span>
+              <span className="mes-cupos">{estado === "pasado" ? (atendidas > 0 ? atendidas : "") : estado === "cerrado" ? "" : libres}</span>
+            </>
+          );
+          const clase = `mes-dia mes-${estado} ${fecha === hoy ? "mes-hoy" : ""}`;
+          return cerrado && !pasado
+            ? <div key={fecha} className={clase} role="img" aria-label={etiqueta}>{contenido}</div>
+            : <Link key={fecha} className={clase} to={`/agenda/${ruta}?fecha=${fecha}`} aria-label={etiqueta}>{contenido}</Link>;
         })}
       </div>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-medium text-muted" aria-label="Leyenda">
+        <li className="flex items-center gap-1.5"><i className="mes-punto bg-[#1f8f55]" />Libre</li>
+        <li className="flex items-center gap-1.5"><i className="mes-punto bg-[#d99100]" />Pocos</li>
+        <li className="flex items-center gap-1.5"><i className="mes-punto bg-[#c53030]" />Lleno</li>
+        <li className="flex items-center gap-1.5"><i className="mes-punto bg-[#8b94a5]" />Feriado o cerrado</li>
+      </ul>
     </article>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   NavLink,
   Navigate,
@@ -17,14 +17,17 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { NOMBRE_ROL, useAuth, type Rol } from "./auth";
-import { Admin } from "./paginas/admin";
-import { Agenda } from "./paginas/agenda";
-import { CitaDetalle } from "./paginas/cita";
-import { Atencion } from "./paginas/atencion";
-import { Inicio } from "./paginas/inicio";
 import { Login } from "./paginas/login";
-import { NuevaCita } from "./paginas/nueva";
+import { precargarCodigoDeTodo, precargarRuta } from "./precarga";
+import { Esqueleto } from "./ui";
 import { ConexionViva } from "./vivo";
+
+const Admin = lazy(() => import("./paginas/admin").then((m) => ({ default: m.Admin })));
+const Agenda = lazy(() => import("./paginas/agenda").then((m) => ({ default: m.Agenda })));
+const CitaDetalle = lazy(() => import("./paginas/cita").then((m) => ({ default: m.CitaDetalle })));
+const Atencion = lazy(() => import("./paginas/atencion").then((m) => ({ default: m.Atencion })));
+const Inicio = lazy(() => import("./paginas/inicio").then((m) => ({ default: m.Inicio })));
+const NuevaCita = lazy(() => import("./paginas/nueva").then((m) => ({ default: m.NuevaCita })));
 
 function puede(rol: Rol, destino: string): boolean {
   if (rol === "ADMIN") return true;
@@ -87,6 +90,17 @@ function Marco() {
     texto.toLowerCase().includes(consulta.trim().toLowerCase()),
   );
 
+  const rol = usuario?.rol;
+  useEffect(() => {
+    if (!rol) return;
+    const ocioso = (window as { requestIdleCallback?: (f: () => void) => number; cancelIdleCallback?: (id: number) => void });
+    const id = ocioso.requestIdleCallback ? ocioso.requestIdleCallback(precargarCodigoDeTodo) : window.setTimeout(precargarCodigoDeTodo, 600);
+    return () => {
+      if (ocioso.cancelIdleCallback && ocioso.requestIdleCallback) ocioso.cancelIdleCallback(id);
+      else window.clearTimeout(id);
+    };
+  }, [rol]);
+
   useEffect(() => {
     function tecla(evento: KeyboardEvent) {
       if (
@@ -142,6 +156,9 @@ function Marco() {
                 key={href}
                 to={href}
                 end={href === "/"}
+                onPointerEnter={() => precargarRuta(href, usuario.rol)}
+                onFocus={() => precargarRuta(href, usuario.rol)}
+                onPointerDown={() => precargarRuta(href, usuario.rol)}
                 className={({ isActive }) =>
                   `app-navigation ${isActive ? "active" : ""}`
                 }
@@ -231,7 +248,9 @@ function Marco() {
         id="contenido"
         className="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-5"
       >
-        <Outlet />
+        <Suspense fallback={<Esqueleto />}>
+          <Outlet />
+        </Suspense>
       </main>
       <dialog
         ref={dialogo}

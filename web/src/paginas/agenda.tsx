@@ -4,12 +4,13 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { etiquetaIntento } from "../../../src/domain/examen";
 import { mascaraRut, normalizarRut } from "../../../src/domain/rut";
 import { bloquePosterior } from "../../../src/domain/tiempo";
-import { api, fechaHoy, fechaHumana } from "../api";
+import { api, cargarApi, fechaHoy, fechaHumana, leerCache } from "../api";
+import { URL_PENDIENTES_EXAMEN, urlDiaAgenda, urlDisponibilidad } from "../precarga";
 import { Fecha, diaSemanaIso, grillaLaborable } from "../fecha";
 import { useAuth } from "../auth";
 import { Ayuda, useAtajos } from "../atajos";
 import { Aviso, Docs, Esqueleto, Estado, Vacio, avisar } from "../ui";
-import { useVivo } from "../vivo";
+import { useVivoAgrupado } from "../vivo";
 
 interface Bloque {
   hora: string;
@@ -97,7 +98,7 @@ export function Agenda() {
   const pendiente = useRef(false);
   const panel = useRef<HTMLElement>(null);
   const refrescar = useCallback(() => setRevision((n) => n + 1), []);
-  useVivo(refrescar);
+  useVivoAgrupado(refrescar);
   useEffect(() => {
     window.addEventListener("focus", refrescar);
     return () => window.removeEventListener("focus", refrescar);
@@ -105,45 +106,65 @@ export function Agenda() {
   useEffect(() => {
     setSeleccionada("");
   }, [agendaId, fecha, vista]);
+  const claveVista = useRef("");
   useEffect(() => {
     let activo = true;
     document.title = `${titulo} · Licencias Recoleta`;
-    setCargando(true);
+    type Disp = { dias: DiaMes[]; laborables: number[]; feriados?: string[] };
+    type DiaApi = { bloques: Bloque[]; citas: Cita[] };
+    type Cola = { pendientes: typeof pendientes };
+    const clave = `${agendaId}|${fecha}|${vista}`;
+    // Un refresco de la misma vista (aviso en vivo, foco) no vacía la pantalla: solo cambia lo que cambió.
+    const cambioDeVista = claveVista.current !== clave;
+    claveVista.current = clave;
+    const urlMes = urlDisponibilidad(agendaId, fecha.slice(0, 7));
+    const fechasDe = (habiles: number[]) => (vista === "dia" ? [fecha] : habiles.map((n) => sumar(lunes(fecha), n - 1)));
+    const aplicar = (disp: Disp) => {
+      setLaborables(disp.laborables);
+      setFeriados(disp.feriados ?? []);
+      setMes(disp.dias);
+    };
+    const dispCache = leerCache<Disp>(urlMes);
+    if (cambioDeVista) {
+      // Lo último que se vio de esta vista aparece al instante y se actualiza enseguida.
+      let completo = false;
+      if (dispCache) {
+        const fechas = vista === "mes" ? [] : fechasDe(dispCache.laborables);
+        const guardados = fechas.map((f) => ({ fecha: f, datos: leerCache<DiaApi>(urlDiaAgenda(agendaId, f)) }));
+        const cola = agendaId === "PRIMERA_VEZ" ? leerCache<Cola>(URL_PENDIENTES_EXAMEN) : undefined;
+        if (guardados.every((x) => x.datos) && (agendaId !== "PRIMERA_VEZ" || cola)) {
+          aplicar(dispCache);
+          setDias(guardados.map((x) => ({ fecha: x.fecha, ...x.datos! })));
+          setPendientes(cola ? cola.pendientes : []);
+          completo = true;
+        }
+      }
+      if (completo) setCargando(false);
+      else {
+        setCargando(true);
+        setDias([]);
+        setMes([]);
+      }
+    }
     setError("");
-    setDias([]);
-    setMes([]);
     async function cargar() {
       try {
-        // Read the working days first, including when opening a week directly.
-        const disponibilidad = await api<{
-          dias: DiaMes[];
-          laborables: number[];
-          feriados?: string[];
-        }>(`/api/agendas/${agendaId}/disponibilidad?mes=${fecha.slice(0, 7)}`);
+        const opciones = cambioDeVista ? { frescoMs: 3000 } : {};
+        const leerDias = (fechas: string[]) =>
+          Promise.all(fechas.map(async (f) => ({ fecha: f, ...(await cargarApi<DiaApi>(urlDiaAgenda(agendaId, f), opciones)) })));
+        const dispPedida = cargarApi<Disp>(urlMes, opciones);
+        const colaPedida = agendaId === "PRIMERA_VEZ" ? cargarApi<Cola>(URL_PENDIENTES_EXAMEN, opciones) : Promise.resolve(null);
+        // Los días de la semana dependen de los días hábiles: se usan los últimos conocidos y se corrigen si cambiaron.
+        const habilesPrevios = vista === "mes" ? [] : dispCache?.laborables ?? (vista === "dia" ? [] : (await dispPedida).laborables);
+        const diasPedidos = vista === "mes" ? Promise.resolve([]) : leerDias(fechasDe(habilesPrevios));
+        const [disp, diasListos, cola] = await Promise.all([dispPedida, diasPedidos, colaPedida]);
         if (!activo) return;
-        const habiles = disponibilidad.laborables;
-        setLaborables(habiles);
-        setFeriados(disponibilidad.feriados ?? []);
-        setMes(disponibilidad.dias);
-        if (vista !== "mes") {
-          const fechas =
-            vista === "dia"
-              ? [fecha]
-              : habiles.map((n) => sumar(lunes(fecha), n - 1));
-          const respuesta = await Promise.all(
-            fechas.map(async (f) => ({
-              fecha: f,
-              ...(await api<{ bloques: Bloque[]; citas: Cita[] }>(
-                `/api/agendas/${agendaId}/dia/${f}`,
-              )),
-            })),
-          );
-          if (activo) setDias(respuesta);
-        }
-        if (agendaId === "PRIMERA_VEZ") {
-          const cola = await api<{ pendientes: typeof pendientes }>(`/api/examen/pendientes`);
-          if (activo) setPendientes(cola.pendientes);
-        } else if (activo) setPendientes([]);
+        let definitivos = diasListos;
+        if (vista === "semana" && disp.laborables.join() !== habilesPrevios.join()) definitivos = await leerDias(fechasDe(disp.laborables));
+        if (!activo) return;
+        aplicar(disp);
+        setDias(definitivos);
+        setPendientes(cola ? cola.pendientes : []);
       } catch (falla) {
         if (activo)
           setError(

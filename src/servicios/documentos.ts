@@ -5,9 +5,6 @@ export const NOMBRE_DOCUMENTO: Record<string, string> = {
   CARNET_REVERSO: "Carnet, reverso",
   LICENCIA_FRENTE: "Licencia, frente",
   LICENCIA_REVERSO: "Licencia, reverso",
-  FOTO_CIUDADANO: "Foto persona",
-  CEDULA: "Cédula",
-  DOCUMENTO: "Documento",
 };
 
 export interface EstadoDocumentos {

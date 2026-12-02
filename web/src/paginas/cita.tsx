@@ -44,19 +44,11 @@ interface Hueco { fecha: string; hora: string; libres: number }
 interface Ficha { cita: Cita; documentos: Documento[]; otras?: Otra[]; requeridos?: string[]; faltantes?: string[]; comprobante?: boolean; examen?: Examen }
 type Subida = { estado: "subiendo" } | { estado: "error"; mensaje: string; blob: Blob };
 
-const EXTRAS = [
-  ["FOTO_CIUDADANO", "Foto persona"],
-  ["DOCUMENTO", "Otro documento"],
-] as const;
-
 export const NOMBRE_DOC: Record<string, string> = {
   CARNET_FRENTE: "Carnet, frente",
   CARNET_REVERSO: "Carnet, reverso",
   LICENCIA_FRENTE: "Licencia, frente",
   LICENCIA_REVERSO: "Licencia, reverso",
-  FOTO_CIUDADANO: "Foto persona",
-  CEDULA: "Cédula",
-  DOCUMENTO: "Documento",
 };
 
 export function CitaDetalle() {
@@ -71,7 +63,6 @@ export function CitaDetalle() {
   const [subidas, setSubidas] = useState<Record<string, Subida>>({});
   const [huecos, setHuecos] = useState<Hueco[]>([]);
   const [recienCompleta, setRecienCompleta] = useState(false);
-  const pagina = useRef(1);
   const comprobantePrevio = useRef<boolean | null>(null);
   const encadenar = useRef(false);
 
@@ -110,9 +101,8 @@ export function CitaDetalle() {
 
   const subir = useCallback(async (tipo: string, blob: Blob) => {
     setSubidas((prev) => ({ ...prev, [tipo]: { estado: "subiendo" } }));
-    const paginaDoc = tipo === "DOCUMENTO" ? pagina.current : 1;
     try {
-      const respuesta = await fetch(`/api/citas/${id}/foto?tipo=${tipo}&pagina=${paginaDoc}`, {
+      const respuesta = await fetch(`/api/citas/${id}/foto?tipo=${tipo}`, {
         method: "POST",
         headers: { "content-type": "image/jpeg", "x-csrf-token": csrf() },
         body: blob,
@@ -120,7 +110,6 @@ export function CitaDetalle() {
       });
       const datos = await respuesta.json().catch(() => ({})) as { mensaje?: string; faltantes?: string[] };
       if (!respuesta.ok) throw new Error(datos.mensaje ?? "No se pudo subir.");
-      if (tipo === "DOCUMENTO") pagina.current += 1;
       setSubidas((prev) => { const copia = { ...prev }; delete copia[tipo]; return copia; });
       const nueva = await cargar();
       const siguiente = nueva?.faltantes?.[0];
@@ -172,12 +161,10 @@ export function CitaDetalle() {
   const puedeMover = abierta && (rol === "ADMIN" || rol === "OPERADOR_AGENDA");
   const puedeAsistencia = abierta && (rol === "ADMIN" || rol === "OPERADOR_AGENDA" || rol === "RECEPCION" || (rol === "INSTRUCTOR" && cita.agenda_id === "PRIMERA_VEZ"));
   const puedeFotos = abierta && (rol === "ADMIN" || rol === "OPERADOR_AGENDA" || rol === "RECEPCION" || (rol === "INSTRUCTOR" && cita.agenda_id === "PRIMERA_VEZ"));
-  const puedeVerDocs = rol === "ADMIN" || rol === "OPERADOR_AGENDA" || rol === "RECEPCION" || (rol === "INSTRUCTOR" && cita.agenda_id === "PRIMERA_VEZ");
   const requeridos = ficha.requeridos ?? [];
   const faltantes = ficha.faltantes ?? [];
   const vigentes = ficha.documentos.filter((doc) => doc.vigente === 1);
   const ultimo = (tipo: string) => [...vigentes].reverse().find((doc) => doc.tipo === tipo);
-  const extras = vigentes.filter((doc) => !requeridos.includes(doc.tipo));
   const comprobante = Boolean(ficha.comprobante);
   const pdf = `/api/citas/${cita.id}/comprobante.pdf`;
 
@@ -334,37 +321,6 @@ export function CitaDetalle() {
       </section>
 
       <aside className="grid content-start gap-4">
-        {puedeVerDocs && requeridos.length > 0 && (puedeFotos || extras.length > 0) ? (
-          <section className="superficie grid gap-2 p-4">
-            <h2 className="text-sm font-semibold">Otros documentos</h2>
-            {puedeFotos ? <div className="grid grid-cols-2 gap-2">
-              {EXTRAS.map(([tipo, etiqueta]) => (
-                <button key={tipo} type="button" className="flex h-11 items-center justify-center gap-1.5 rounded-lg border border-line text-sm font-semibold hover:bg-paper" onClick={() => abrirCamara(tipo)}>
-                  <Camera size={16} aria-hidden /> {etiqueta}
-                </button>
-              ))}
-            </div> : null}
-            {EXTRAS.map(([tipo]) => subidas[tipo]?.estado === "error" ? (
-              <div key={tipo} className="flex items-center justify-between gap-2">
-                <span role="alert" className="text-xs font-semibold text-alert">{(subidas[tipo] as { mensaje: string }).mensaje}</span>
-                <button type="button" className="h-9 rounded-lg bg-alert px-3 text-sm font-semibold text-white" onClick={() => void subir(tipo, (subidas[tipo] as { blob: Blob }).blob)}>Reintentar</button>
-              </div>
-            ) : null)}
-            {extras.length > 0 ? (
-              <ul className="grid grid-cols-2 gap-2">
-                {extras.map((doc) => (
-                  <li key={doc.id}>
-                    <VistaDocumento id={doc.id} alt={NOMBRE_DOC[doc.tipo] ?? doc.tipo} className="aspect-[4/3] w-full rounded-lg border border-line object-cover" />
-                    <div className="mt-0.5 flex items-center justify-between gap-1">
-                      <p className="truncate text-xs text-muted">{NOMBRE_DOC[doc.tipo] ?? doc.tipo}{doc.pagina > 1 ? ` ${doc.pagina}` : ""}</p>
-                      {esAdmin ? <Descargar id={doc.id} nombre={NOMBRE_DOC[doc.tipo] ?? doc.tipo} /> : null}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </section>
-        ) : null}
         {(ficha.examen?.intentos ?? []).length > 0 ? (
           <section className="superficie grid gap-2 p-4">
             <h2 className="text-sm font-semibold">Examen práctico</h2>

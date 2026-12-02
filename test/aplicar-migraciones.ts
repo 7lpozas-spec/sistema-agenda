@@ -39,6 +39,8 @@ await applyD1Migrations(env.DB, [
   ] },
   { name: "0012_atencion_meson.sql", queries: dividirSql(enlace.MIGRATION_MESON ?? "") },
   { name: "0013_examen_practico.sql", queries: dividirSql(enlace.MIGRATION_EXAMEN ?? "") },
+  { name: "0014_sin_foto_persona.sql", queries: dividirSql(enlace.MIGRATION_SIN_FOTO ?? "") },
+  { name: "0015_indices_navegacion.sql", queries: dividirSql(enlace.MIGRATION_INDICES ?? "") },
 ]);
 
 const TABLAS = [

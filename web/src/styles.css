@@ -517,3 +517,37 @@
   -webkit-user-drag: none;
   user-select: none;
 }
+
+@layer components {
+  .mes-dia {
+    display: flex;
+    min-height: 3.1rem;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+    padding: 0.3rem 0.4rem;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+  a.mes-dia:hover { filter: brightness(0.96); }
+  .mes-num { font-size: 0.75rem; font-weight: 500; opacity: 0.85; }
+  .mes-cupos { align-self: flex-end; font-size: 1.05rem; font-weight: 700; }
+  .mes-libre { background: #dff3e7; border-color: #9fd3b4; color: #0b4d2e; }
+  .mes-pocos { background: #fff0cc; border-color: #eec15f; color: #6d4200; }
+  .mes-lleno { background: #fbdede; border-color: #e59a9a; color: #8a1a1a; }
+  .mes-cerrado {
+    background: repeating-linear-gradient(-45deg, #f1f3f6, #f1f3f6 6px, #e6e9ee 6px, #e6e9ee 12px);
+    color: #5b6576;
+  }
+  .mes-pasado { background: #fff; border-color: var(--color-line); color: #5f6b7d; opacity: 0.8; }
+  .mes-pasado .mes-cupos { font-size: 0.8rem; font-weight: 600; }
+  .mes-hoy { box-shadow: 0 0 0 2px var(--color-sky); opacity: 1; }
+  .mes-hoy .mes-num { font-weight: 800; opacity: 1; }
+  .mes-punto { display: inline-block; height: 0.6rem; width: 0.6rem; border-radius: 9999px; }
+}
+@media (max-width: 480px) {
+  .mes-dia { min-height: 2.75rem; padding: 0.2rem 0.25rem; }
+  .mes-cupos { font-size: 0.9rem; }
+}

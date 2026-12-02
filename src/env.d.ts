@@ -12,4 +12,6 @@ interface Env {
   MIGRATION_FOTO?: string;
   MIGRATION_MESON?: string;
   MIGRATION_EXAMEN?: string;
+  MIGRATION_SIN_FOTO?: string;
+  MIGRATION_INDICES?: string;
 }

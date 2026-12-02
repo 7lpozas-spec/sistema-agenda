@@ -7,6 +7,7 @@ import {
   esAgenda,
   esRol,
   NOMBRE_ROL,
+  TIPOS_DOCUMENTO,
   type AgendaId,
   type EstadoCita,
   type Rol,
@@ -32,6 +33,7 @@ import { publicarCuposLote, regenerarCupos } from "./servicios/generar";
 import { armarEstadisticas, filtroDe, listadoCitas, type Estadisticas, type FiltroEstadistica } from "./servicios/estadisticas";
 import { cerrarJornadasAutomaticas, citasDelCierre, confirmarCierre, marcarInasistenciasVencidas, proponerTrasCierre } from "./servicios/jornada";
 import { armarPanel } from "./servicios/panel";
+import { agruparLecturas } from "./db-agrupada";
 import { bytesDeBlob, comprobanteDisponible, estadoDocumentos, NOMBRE_DOCUMENTO } from "./servicios/documentos";
 import { estadoExamenPractico, listarPendientesExamen } from "./servicios/examen";
 import { buscarPersona, cambiarEstadoAtencion, cerrarMesonPendiente, crearServicio, editarServicio, esEstadoMeson, listarDia, listarServicios, numeroTexto, registrarAtencion, resumenMeson } from "./servicios/meson";
@@ -240,19 +242,19 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     if (!puedeVerDashboard(usuario.rol)) throw new ErrorApp(403, "SIN_PERMISO", "Su rol no tiene dashboard.");
     const ahora = new Date();
     const hoy = partesEnZona(ahora, "America/Santiago").fecha;
-    const tarjetas = [];
-    for (const agenda of agendasDeCitas(usuario.rol)) {
-      if (!puedeVerAgenda(usuario.rol, agenda)) continue;
-      tarjetas.push(await tarjetaAgenda(c.env.DB, agenda, ahora));
-    }
-    const metricas = await metricasDia(c.env.DB, hoy, agendasDeCitas(usuario.rol));
-    const porTipo = await c.env.DB.prepare(
+    const db = agruparLecturas(c.env.DB);
+    const visibles = agendasDeCitas(usuario.rol).filter((agenda) => puedeVerAgenda(usuario.rol, agenda));
+    const [tarjetas, metricas, porTipo] = await Promise.all([
+      Promise.all(visibles.map((agenda) => tarjetaAgenda(db, agenda, ahora))),
+      metricasDia(db, hoy, agendasDeCitas(usuario.rol)),
+      db.prepare(
       `SELECT t.nombre, t.id, COUNT(c.id) AS citas,
               SUM(CASE WHEN c.estado = 'ASISTIO' OR c.estado = 'ATRASADO' THEN 1 ELSE 0 END) AS asistieron,
               SUM(CASE WHEN c.estado = 'NO_ASISTIO' THEN 1 ELSE 0 END) AS inasistencias
        FROM tipos_tramite t LEFT JOIN citas c ON c.tipo_tramite_id = t.id AND c.fecha = ?
        GROUP BY t.id ORDER BY t.orden`,
-    ).bind(hoy).all();
+      ).bind(hoy).all(),
+    ]);
     return c.json({ fecha: hoy, agendas: tarjetas, hoy: metricas, porTipo: porTipo.results, visibles: agendasDeCitas(usuario.rol) });
   });
 
@@ -262,10 +264,13 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const hoy = partesEnZona(new Date(), "America/Santiago").fecha;
     const filtro = filtroVisible(usuario, { desde: c.req.query("desde"), hasta: c.req.query("hasta"), agenda: c.req.query("agenda") }, hoy);
     const mes = c.req.query("mes") && /^\d{4}-\d{2}$/.test(c.req.query("mes") ?? "") ? c.req.query("mes")! : hoy.slice(0, 7);
-    const panel = await armarPanel(c.env.DB, usuario.rol, filtro.desde, filtro.hasta, mes, new Date(), hoy);
-    const meson = puedeAtenderMeson(usuario.rol)
-      ? { hoy: await resumenMeson(c.env.DB, hoy, hoy), periodo: await resumenMeson(c.env.DB, filtro.desde, filtro.hasta) }
-      : null;
+    const db = agruparLecturas(c.env.DB);
+    const [panel, meson] = await Promise.all([
+      armarPanel(db, usuario.rol, filtro.desde, filtro.hasta, mes, new Date(), hoy, c.req.query("detalle") === "1"),
+      puedeAtenderMeson(usuario.rol)
+        ? Promise.all([resumenMeson(db, hoy, hoy), resumenMeson(db, filtro.desde, filtro.hasta)]).then(([hoyMeson, periodo]) => ({ hoy: hoyMeson, periodo }))
+        : Promise.resolve(null),
+    ]);
     return c.json({ ...panel, meson });
   });
 
@@ -279,10 +284,11 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const agenda = exigirAgendaVisible(c.get("usuario"), c.req.param("id"));
     const mes = c.req.query("mes") ?? partesEnZona(new Date(), "America/Santiago").fecha.slice(0, 7);
     if (!/^\d{4}-\d{2}$/.test(mes)) throw new ErrorApp(400, "DATO_INVALIDO", "El mes debe tener la forma aaaa-mm.");
+    const db = agruparLecturas(c.env.DB);
     const [dias, laborables, feriados] = await Promise.all([
-      libresPorDia(c.env.DB, new Date(), mes),
-      diasLaborables(c.env.DB, agenda),
-      feriadosDelMes(c.env.DB, mes),
+      libresPorDia(db, new Date(), mes),
+      diasLaborables(db, agenda),
+      feriadosDelMes(db, mes),
     ]);
     return c.json({ dias: dias.filter((fila) => fila.agenda === agenda), laborables, feriados });
   });
@@ -292,20 +298,21 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const fecha = c.req.param("fecha");
     if (!fechaValida(fecha)) throw new ErrorApp(400, "DATO_INVALIDO", "La fecha no es válida.");
     const ahora = new Date();
+    const db = agruparLecturas(c.env.DB);
     const [bloques, citas, dia, feriado, bloqueo, laborables] = await Promise.all([
-      c.env.DB.prepare(
+      db.prepare(
         "SELECT hora, capacidad, usados FROM cupos_bloque WHERE agenda_id = ? AND fecha = ? ORDER BY hora",
       ).bind(agenda, fecha).all<{ hora: string; capacidad: number; usados: number }>(),
-      c.env.DB.prepare(
+      db.prepare(
         `SELECT c.id, c.hora, c.estado, c.es_sobrecupo, c.docs_cargados, c.tipo_tramite_id, t.requiere_carnet, t.requiere_licencia, t.nombre AS tramite,
                 ci.rut, ci.nombres, ci.apellidos
          FROM citas c JOIN ciudadanos ci ON ci.id = c.ciudadano_id JOIN tipos_tramite t ON t.id = c.tipo_tramite_id
          WHERE c.agenda_id = ? AND c.fecha = ? AND c.estado NOT IN ('CANCELADA', 'ANULADA') ORDER BY c.hora`,
       ).bind(agenda, fecha).all<{ rut: string; nombres: string; apellidos: string; hora: string; estado: string; es_sobrecupo: number; docs_cargados: number; tipo_tramite_id: string; requiere_carnet: number; requiere_licencia: number; tramite: string; id: string }>(),
-      c.env.DB.prepare("SELECT capacidad, usados FROM cupos_dia WHERE agenda_id = ? AND fecha = ?").bind(agenda, fecha).first<{ capacidad: number; usados: number }>(),
-      c.env.DB.prepare("SELECT 1 AS n FROM feriados WHERE fecha = ?").bind(fecha).first(),
-      c.env.DB.prepare("SELECT 1 AS n FROM excepciones_dia WHERE agenda_id = ? AND fecha = ? AND tipo = 'BLOQUEO'").bind(agenda, fecha).first(),
-      diasLaborables(c.env.DB, agenda),
+      db.prepare("SELECT capacidad, usados FROM cupos_dia WHERE agenda_id = ? AND fecha = ?").bind(agenda, fecha).first<{ capacidad: number; usados: number }>(),
+      db.prepare("SELECT 1 AS n FROM feriados WHERE fecha = ?").bind(fecha).first(),
+      db.prepare("SELECT 1 AS n FROM excepciones_dia WHERE agenda_id = ? AND fecha = ? AND tipo = 'BLOQUEO'").bind(agenda, fecha).first(),
+      diasLaborables(db, agenda),
     ]);
     const diaAbierto = Boolean(dia) && dia!.usados < dia!.capacidad && !feriado && !bloqueo;
     const conMarca = bloques.results.map((bloque) => ({
@@ -469,8 +476,8 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
        ORDER BY c.fecha DESC, c.hora DESC LIMIT 8`,
     ).bind(cita.ciudadano_id, cita.id).all();
     const documentos = await c.env.DB.prepare(
-      "SELECT id, tipo, bytes, mime, subido_at, vigente, pagina, CASE WHEN drive_file_id <> id THEN 1 ELSE 0 END AS en_drive FROM documentos WHERE cita_id = ? ORDER BY subido_at",
-    ).bind(cita.id).all<{ tipo: string; vigente: number }>();
+      `SELECT id, tipo, bytes, mime, subido_at, vigente, pagina, CASE WHEN drive_file_id <> id THEN 1 ELSE 0 END AS en_drive FROM documentos WHERE cita_id = ? AND tipo IN (${TIPOS_DOCUMENTO.map(() => "?").join(",")}) ORDER BY subido_at`,
+    ).bind(cita.id, ...TIPOS_DOCUMENTO).all<{ tipo: string; vigente: number }>();
     const docs = await estadoDocumentos(c.env.DB, cita.id, { agenda_id: cita.agenda_id, tipo });
     const examen = await estadoExamenPractico(c.env.DB, cita.ciudadano_id);
     return c.json({
@@ -837,7 +844,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     if (!puedeVerDashboard(usuario.rol) || usuario.rol === "RECEPCION") throw new ErrorApp(403, "SIN_PERMISO", "Su rol no tiene esas estadísticas.");
     const hoy = partesEnZona(new Date(), "America/Santiago").fecha;
     const filtro = filtroVisible(usuario, { desde: c.req.query("desde"), hasta: c.req.query("hasta"), agenda: c.req.query("agenda"), tipo: c.req.query("tipo") }, hoy);
-    return c.json(await armarEstadisticas(c.env.DB, filtro));
+    return c.json(await armarEstadisticas(agruparLecturas(c.env.DB), filtro));
   });
 
   api.get("/export/estadisticas.csv", async (c) => {
@@ -991,14 +998,12 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
       throw new ErrorApp(403, "SIN_PERMISO", "Su rol no puede ver esa agenda.");
     }
     const agendas = pedida && esAgenda(pedida) ? [pedida] : (["GENERAL", "PRIMERA_VEZ"] as const);
-    const salida = [];
-    for (const agenda of agendas) {
-      if (!puedeVerAgenda(c.get("usuario").rol, agenda)) continue;
-      const pedido = Number(c.req.query("limite") ?? 8);
-      const limite = Number.isFinite(pedido) ? Math.min(24, Math.max(1, Math.trunc(pedido))) : 8;
-      const filas = await cuposDesdeAhora(c.env.DB, agenda, ahora, { desde, dia, soloManana: manana, limite });
-      salida.push({ agenda, proxima: filas[0] ?? null, siguientes: filas });
-    }
+    const pedido = Number(c.req.query("limite") ?? 8);
+    const limite = Number.isFinite(pedido) ? Math.min(24, Math.max(1, Math.trunc(pedido))) : 8;
+    const db = agruparLecturas(c.env.DB);
+    const visibles = agendas.filter((agenda) => puedeVerAgenda(c.get("usuario").rol, agenda));
+    const listas = await Promise.all(visibles.map((agenda) => cuposDesdeAhora(db, agenda, ahora, { desde, dia, soloManana: manana, limite })));
+    const salida = visibles.map((agenda, n) => ({ agenda, proxima: listas[n][0] ?? null, siguientes: listas[n] }));
     return c.json({ agendas: salida });
   });
 
@@ -1011,10 +1016,11 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     }
     const hoy = partesEnZona(new Date(), "America/Santiago").fecha;
     const mes = c.req.query("mes") && /^\d{4}-\d{2}$/.test(c.req.query("mes") ?? "") ? c.req.query("mes")! : hoy.slice(0, 7);
+    const db = agruparLecturas(c.env.DB);
     const [dias, laborables, feriados] = await Promise.all([
-      libresPorDia(c.env.DB, new Date(), mes),
-      diasLaborables(c.env.DB),
-      feriadosDelMes(c.env.DB, mes),
+      libresPorDia(db, new Date(), mes),
+      diasLaborables(db),
+      feriadosDelMes(db, mes),
     ]);
     const permitidas = usuario.rol === "INSTRUCTOR" ? ["PRIMERA_VEZ"] : pedida ? [pedida] : ["GENERAL", "PRIMERA_VEZ"];
     return c.json({ mes, dias: dias.filter((fila) => permitidas.includes(fila.agenda)), laborables, feriados });
@@ -1173,8 +1179,9 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const fecha = c.req.query("fecha") ?? hoy;
     if (!fechaValida(fecha)) throw new ErrorApp(400, "DATO_INVALIDO", "La fecha no es válida.");
     const q = limpiarLinea(c.req.query("q") ?? "").slice(0, 60);
-    const atenciones = await listarDia(c.env.DB, fecha, q, normalizarRut(q));
-    return c.json({ fecha, atenciones, resumen: await resumenMeson(c.env.DB, fecha, fecha) });
+    const db = agruparLecturas(c.env.DB);
+    const [atenciones, resumen] = await Promise.all([listarDia(db, fecha, q, normalizarRut(q)), resumenMeson(db, fecha, fecha)]);
+    return c.json({ fecha, atenciones, resumen });
   });
   api.post("/meson", async (c) => {
     const usuario = c.get("usuario");
@@ -1444,23 +1451,23 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
       throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo carga documentos de las citas de hoy.");
     }
     const tipoDoc = c.req.query("tipo") ?? "";
-    if (!["FOTO_CIUDADANO", "CEDULA", "DOCUMENTO", "CARNET_FRENTE", "CARNET_REVERSO", "LICENCIA_FRENTE", "LICENCIA_REVERSO"].includes(tipoDoc)) {
+    if (!(TIPOS_DOCUMENTO as readonly string[]).includes(tipoDoc)) {
       throw new ErrorApp(400, "DATO_INVALIDO", "El tipo de documento no es válido.");
     }
-    const pagina = Math.max(1, Number(c.req.query("pagina") ?? "1") || 1);
+    const pagina = 1;
     const bytes = quitarExif(new Uint8Array(await c.req.arrayBuffer()));
     if (bytes.byteLength > 500 * 1024) throw new ErrorApp(413, "FOTO_GRANDE", "La foto debe pesar 500 KB o menos.");
     const mime = detectarImagen(bytes) ?? (bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : null);
     if (!mime) throw new ErrorApp(400, "FOTO_INVALIDA", "La fotografía debe ser JPEG, PNG o WebP.");
     const tipo = await tipoPorId(c.env.DB, cita.tipo_tramite_id);
     const requeridos = documentosRequeridos({ agenda_id: cita.agenda_id, tipo });
-    if (["CARNET_FRENTE", "CARNET_REVERSO", "LICENCIA_FRENTE", "LICENCIA_REVERSO"].includes(tipoDoc) && !requeridos.includes(tipoDoc as TipoDocumento)) {
+    if (!requeridos.includes(tipoDoc as TipoDocumento)) {
       throw new ErrorApp(422, "DOCUMENTO_NO_APLICA", "Ese documento no corresponde a este trámite.");
     }
     const ahora = new Date();
     const local = partesEnZona(ahora, "America/Santiago");
     const carpetas = [cita.fecha, `${formatearRut(cita.rut)} ${cita.apellidos} ${cita.nombres}`.trim()];
-    const nombreArchivo = `${tipoDoc.toLowerCase()}${tipoDoc === "DOCUMENTO" ? `-${pagina}` : ""}-${local.hora.replace(":", "")}${String(ahora.getSeconds()).padStart(2, "0")}.jpg`;
+    const nombreArchivo = `${tipoDoc.toLowerCase()}-${local.hora.replace(":", "")}${String(ahora.getSeconds()).padStart(2, "0")}.jpg`;
     const ruta = `${carpetas.join("/")}/${nombreArchivo}`;
     const id = crypto.randomUUID();
     const hash = await sha256Hex(btoa(String.fromCharCode(...bytes.slice(0, 64))));
@@ -1481,16 +1488,12 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
       ).bind(id, cita.id, tipoDoc, driveId ?? id, carpetas.join("/"), ruta, mime, bytes.byteLength, hash, usuario.id, c.req.header("user-agent")?.slice(0, 120) ?? null, ahora.toISOString(), contenido, pagina),
     ];
-    if (tipoDoc !== "DOCUMENTO") {
-      sentencias.push(c.env.DB.prepare(
-        "UPDATE documentos SET vigente = 0, contenido = NULL WHERE cita_id = ? AND tipo = ? AND vigente = 1 AND id <> ?",
-      ).bind(cita.id, tipoDoc, id));
-    }
-    if (requeridos.includes(tipoDoc as TipoDocumento)) {
-      sentencias.push(c.env.DB.prepare(
-        `UPDATE citas SET docs_cargados = (SELECT COUNT(DISTINCT tipo) FROM documentos WHERE cita_id = ? AND vigente = 1 AND tipo IN (${requeridos.map(() => "?").join(",")})) WHERE id = ?`,
-      ).bind(cita.id, ...requeridos, cita.id));
-    }
+    sentencias.push(c.env.DB.prepare(
+      "UPDATE documentos SET vigente = 0, contenido = NULL WHERE cita_id = ? AND tipo = ? AND vigente = 1 AND id <> ?",
+    ).bind(cita.id, tipoDoc, id));
+    sentencias.push(c.env.DB.prepare(
+      `UPDATE citas SET docs_cargados = (SELECT COUNT(DISTINCT tipo) FROM documentos WHERE cita_id = ? AND vigente = 1 AND tipo IN (${requeridos.map(() => "?").join(",")})) WHERE id = ?`,
+    ).bind(cita.id, ...requeridos, cita.id));
     if (conDrive && !driveId) {
       sentencias.push(c.env.DB.prepare("INSERT INTO cola_drive (id, documento_id, intentos, ultimo_error, creado_at) VALUES (?, ?, 0, NULL, ?)").bind(crypto.randomUUID(), id, ahora.toISOString()));
     }
@@ -1669,13 +1672,16 @@ async function tarjetaAgenda(db: D1Database, agenda: AgendaId, ahora: Date) {
   const hoy = partesEnZona(ahora, "America/Santiago").fecha;
   const inicioMes = `${hoy.slice(0, 7)}-01`;
   const finMes = mesSiguiente(hoy.slice(0, 7));
-  const libres = await db.prepare(
-    "SELECT COALESCE(SUM(capacidad - usados), 0) AS n FROM cupos_dia WHERE agenda_id = ? AND fecha >= ? AND fecha < ?",
-  ).bind(agenda, inicioMes, finMes).first<{ n: number }>();
-  const prox = (await cuposDesdeAhora(db, agenda, ahora, { limite: 1 }))[0] ?? null;
-  const sobrecupo = await db.prepare(
-    "SELECT sobrecupo_tope AS tope, sobrecupo_usados AS usados FROM cupos_dia WHERE agenda_id = ? AND fecha = ? AND sobrecupo_tope > 0",
-  ).bind(agenda, hoy).first<{ tope: number; usados: number }>();
+  const [libres, proximos, sobrecupo] = await Promise.all([
+    db.prepare(
+      "SELECT COALESCE(SUM(capacidad - usados), 0) AS n FROM cupos_dia WHERE agenda_id = ? AND fecha >= ? AND fecha < ?",
+    ).bind(agenda, inicioMes, finMes).first<{ n: number }>(),
+    cuposDesdeAhora(db, agenda, ahora, { limite: 1 }),
+    db.prepare(
+      "SELECT sobrecupo_tope AS tope, sobrecupo_usados AS usados FROM cupos_dia WHERE agenda_id = ? AND fecha = ? AND sobrecupo_tope > 0",
+    ).bind(agenda, hoy).first<{ tope: number; usados: number }>(),
+  ]);
+  const prox = proximos[0] ?? null;
   return {
     agenda,
     proximaFecha: prox ? { fecha: formatearFecha(prox.fecha), hora: prox.hora } : null,

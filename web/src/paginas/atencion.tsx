@@ -3,12 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Link, useSearchParams } from "react-router-dom";
 import { bloquePosterior } from "../../../src/domain/tiempo";
 import { mascaraRut, normalizarRut } from "../../../src/domain/rut";
-import { api, fechaHoy } from "../api";
+import { api, fechaHoy, cargarApi, leerCache } from "../api";
 import { useAuth } from "../auth";
 import { Ayuda, useAtajos } from "../atajos";
 import { Fecha, textoFecha } from "../fecha";
 import { Docs, avisar } from "../ui";
-import { useVivo } from "../vivo";
+import { useVivoAgrupado } from "../vivo";
+import { urlListaDia, urlMeson } from "../precarga";
 
 interface Cita {
   id: string;
@@ -105,25 +106,21 @@ export function Atencion() {
   const [q, setQ] = useState("");
   const [filtroCita, setFiltroCita] = useState("");
   const [filtroSinHora, setFiltroSinHora] = useState("");
-  const [lista, setLista] = useState<Lista | null>(null);
-  const [meson, setMeson] = useState<Meson | null>(null);
+  const [lista, setLista] = useState<Lista | null>(() => leerCache<Lista>(urlListaDia(hoy)) ?? null);
+  const [meson, setMeson] = useState<Meson | null>(() => (puedeSinHora ? leerCache<Meson>(urlMeson(hoy)) ?? null : null));
   const [elegida, setElegida] = useState("");
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState("");
   const [confirmarCierre, setConfirmarCierre] = useState(false);
   const ahora = useReloj();
 
-  const cargar = useCallback(() => {
-    const p = new URLSearchParams({ fecha });
-    if (agenda) p.set("agenda", agenda);
-    if (q.trim() && vista === "citas") p.set("q", q.trim());
+  const cargar = useCallback((forzar = true) => {
+    const opciones = forzar ? {} : { frescoMs: 3000 };
     const tareas: Promise<unknown>[] = [
-      api<Lista>(`/api/lista-dia?${p}`).then(setLista),
+      cargarApi<Lista>(urlListaDia(fecha, agenda, q.trim() && vista === "citas" ? q.trim() : ""), opciones).then(setLista),
     ];
     if (puedeSinHora) {
-      const m = new URLSearchParams({ fecha });
-      if (q.trim() && vista === "sin-hora") m.set("q", q.trim());
-      tareas.push(api<Meson>(`/api/meson?${m}`).then(setMeson));
+      tareas.push(cargarApi<Meson>(urlMeson(fecha, q.trim() && vista === "sin-hora" ? q.trim() : ""), opciones).then(setMeson));
     }
     void Promise.all(tareas)
       .then(() => setError(""))
@@ -132,10 +129,10 @@ export function Atencion() {
 
   useEffect(() => {
     document.title = "Atención del día · Licencias Recoleta";
-    const t = window.setTimeout(cargar, q ? 180 : 0);
+    const t = window.setTimeout(() => cargar(false), q ? 180 : 0);
     return () => window.clearTimeout(t);
   }, [cargar, q]);
-  useVivo(useCallback(() => cargar(), [cargar]));
+  useVivoAgrupado(cargar);
 
   function cambiarVista(nueva: "citas" | "sin-hora") {
     setQ("");

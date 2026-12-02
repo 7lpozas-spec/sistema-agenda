@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export interface EventoVivo {
   tipo: string;
@@ -59,4 +59,25 @@ export function useVivo(alRecibir: (evento: EventoVivo) => void) {
     window.addEventListener("licencia", oir);
     return () => window.removeEventListener("licencia", oir);
   }, [alRecibir]);
+}
+
+/**
+ * Igual que useVivo, pero junta una ráfaga de avisos en una sola llamada.
+ * Sirve a las vistas que recargan todo con cualquier aviso: evita repetir la misma lectura varias veces seguidas.
+ */
+export function useVivoAgrupado(alRecibir: () => void, esperaMs = 250) {
+  const ultima = useRef(alRecibir);
+  ultima.current = alRecibir;
+  useEffect(() => {
+    let temporizador: number | undefined;
+    const oir = () => {
+      window.clearTimeout(temporizador);
+      temporizador = window.setTimeout(() => ultima.current(), esperaMs);
+    };
+    window.addEventListener("licencia", oir);
+    return () => {
+      window.clearTimeout(temporizador);
+      window.removeEventListener("licencia", oir);
+    };
+  }, [esperaMs]);
 }

@@ -84,14 +84,48 @@ async function contar(db: D1Database, desde: string, hasta: string, filtro: Filt
   return fila?.n ?? 0;
 }
 
-export async function armarEstadisticas(db: D1Database, filtro: FiltroEstadistica): Promise<Estadisticas> {
+export async function armarEstadisticas(db: D1Database, filtro: FiltroEstadistica, soloKpis = false): Promise<Estadisticas> {
+  const vacio = <T,>() => Promise.resolve({ results: [] as T[] } as unknown as D1Result<T>);
   const semanaDesde = inicioSemana(filtro.hoy);
   const mesDesde = `${filtro.hoy.slice(0, 7)}-01`;
   const mesHasta = finDeMes(filtro.hoy);
   const largo = Math.round((Date.parse(`${filtro.hasta}T00:00:00Z`) - Date.parse(`${filtro.desde}T00:00:00Z`)) / 86_400_000) + 1;
   const anteriorDesde = sumarDias(filtro.desde, -largo);
   const anteriorHasta = sumarDias(filtro.desde, -1);
-  const [hoy, semana, semanaAnterior, mes, periodo, asistieron, noAsistieron, atrasados, canceladas, anuladas, agendadas, previos] = await Promise.all([
+  const leer_ocupacion = () => db.prepare(
+    `SELECT agenda_id AS agenda, SUM(capacidad) AS capacidad, SUM(usados) AS usados
+     FROM cupos_dia WHERE fecha >= ? AND fecha <= ? AND (? IS NULL OR agenda_id = ?)
+     GROUP BY agenda_id ORDER BY agenda_id`,
+  ).bind(semanaDesde, sumarDias(semanaDesde, 5), filtro.agenda, filtro.agenda).all<{ agenda: string; capacidad: number; usados: number }>();
+  const leer_porTipo = () => db.prepare(
+    `SELECT t.id, t.nombre, COUNT(c.id) AS citas
+     FROM tipos_tramite t
+     LEFT JOIN citas c ON c.tipo_tramite_id = t.id AND c.fecha >= ? AND c.fecha <= ?
+       AND c.estado NOT IN ('CANCELADA','ANULADA')
+       AND (? IS NULL OR c.agenda_id = ?)
+     WHERE (? IS NULL OR t.id = ?)
+     GROUP BY t.id ORDER BY t.orden`,
+  ).bind(filtro.desde, filtro.hasta, filtro.agenda, filtro.agenda, filtro.tipo, filtro.tipo).all<{ id: string; nombre: string; citas: number }>();
+  const leer_porOperador = () => db.prepare(
+    `SELECT COALESCE(u.nombre, 'Sin operador') AS nombre, COUNT(*) AS citas
+     FROM citas c LEFT JOIN usuarios u ON u.id = c.creado_por
+     WHERE c.fecha >= ? AND c.fecha <= ? AND c.estado NOT IN ('CANCELADA','ANULADA')
+       AND (? IS NULL OR c.agenda_id = ?) AND (? IS NULL OR c.tipo_tramite_id = ?)
+     GROUP BY u.nombre ORDER BY citas DESC`,
+  ).bind(filtro.desde, filtro.hasta, filtro.agenda, filtro.agenda, filtro.tipo, filtro.tipo).all<{ nombre: string; citas: number }>();
+  const leer_serie = () => db.prepare(
+    `SELECT fecha, COUNT(*) AS citas FROM citas c
+     WHERE c.fecha >= ? AND c.fecha <= ? AND c.estado NOT IN ('CANCELADA','ANULADA')
+       AND (? IS NULL OR c.agenda_id = ?) AND (? IS NULL OR c.tipo_tramite_id = ?)
+     GROUP BY fecha ORDER BY fecha`,
+  ).bind(filtro.desde, filtro.hasta, filtro.agenda, filtro.agenda, filtro.tipo, filtro.tipo).all<{ fecha: string; citas: number }>();
+  const leer_bloques = () => db.prepare(
+    `SELECT fecha, hora, COUNT(*) AS citas FROM citas c
+     WHERE c.fecha >= ? AND c.fecha <= ? AND c.estado NOT IN ('CANCELADA','ANULADA')
+       AND (? IS NULL OR c.agenda_id = ?) AND (? IS NULL OR c.tipo_tramite_id = ?)
+     GROUP BY fecha, hora`,
+  ).bind(filtro.desde, filtro.hasta, filtro.agenda, filtro.agenda, filtro.tipo, filtro.tipo).all<{ fecha: string; hora: string; citas: number }>();
+  const [hoy, semana, semanaAnterior, mes, periodo, asistieron, noAsistieron, atrasados, canceladas, anuladas, agendadas, previos, ocupacion, porTipo, porOperador, serie, bloques] = await Promise.all([
     contar(db, filtro.hoy, filtro.hoy, filtro, "AND c.estado NOT IN ('CANCELADA','ANULADA')"),
     contar(db, semanaDesde, sumarDias(semanaDesde, 6), filtro, "AND c.estado NOT IN ('CANCELADA','ANULADA')"),
     contar(db, sumarDias(semanaDesde, -7), sumarDias(semanaDesde, -1), filtro, "AND c.estado NOT IN ('CANCELADA','ANULADA')"),
@@ -110,6 +144,11 @@ export async function armarEstadisticas(db: D1Database, filtro: FiltroEstadistic
          AND (? IS NULL OR c.tipo_tramite_id = ?)
        GROUP BY c.estado`,
     ).bind(anteriorDesde, anteriorHasta, filtro.agenda, filtro.agenda, filtro.tipo, filtro.tipo).all<{ estado: string; n: number }>(),
+    soloKpis ? vacio<{ agenda: string; capacidad: number; usados: number }>() : leer_ocupacion(),
+    soloKpis ? vacio<{ id: string; nombre: string; citas: number }>() : leer_porTipo(),
+    soloKpis ? vacio<{ nombre: string; citas: number }>() : leer_porOperador(),
+    soloKpis ? vacio<{ fecha: string; citas: number }>() : leer_serie(),
+    soloKpis ? vacio<{ fecha: string; hora: string; citas: number }>() : leer_bloques(),
   ]);
   const previo = new Map(previos.results.map((fila) => [fila.estado, Number(fila.n)]));
   const tomar = (mapa: Map<string, number>, estado: string) => mapa.get(estado) ?? 0;
@@ -123,39 +162,6 @@ export async function armarEstadisticas(db: D1Database, filtro: FiltroEstadistic
     const base = si + no + tarde;
     return base > 0 ? Math.round((si / base) * 100) : null;
   };
-  const ocupacion = await db.prepare(
-    `SELECT agenda_id AS agenda, SUM(capacidad) AS capacidad, SUM(usados) AS usados
-     FROM cupos_dia WHERE fecha >= ? AND fecha <= ? AND (? IS NULL OR agenda_id = ?)
-     GROUP BY agenda_id ORDER BY agenda_id`,
-  ).bind(semanaDesde, sumarDias(semanaDesde, 5), filtro.agenda, filtro.agenda).all<{ agenda: string; capacidad: number; usados: number }>();
-  const porTipo = await db.prepare(
-    `SELECT t.id, t.nombre, COUNT(c.id) AS citas
-     FROM tipos_tramite t
-     LEFT JOIN citas c ON c.tipo_tramite_id = t.id AND c.fecha >= ? AND c.fecha <= ?
-       AND c.estado NOT IN ('CANCELADA','ANULADA')
-       AND (? IS NULL OR c.agenda_id = ?)
-     WHERE (? IS NULL OR t.id = ?)
-     GROUP BY t.id ORDER BY t.orden`,
-  ).bind(filtro.desde, filtro.hasta, filtro.agenda, filtro.agenda, filtro.tipo, filtro.tipo).all<{ id: string; nombre: string; citas: number }>();
-  const porOperador = await db.prepare(
-    `SELECT COALESCE(u.nombre, 'Sin operador') AS nombre, COUNT(*) AS citas
-     FROM citas c LEFT JOIN usuarios u ON u.id = c.creado_por
-     WHERE c.fecha >= ? AND c.fecha <= ? AND c.estado NOT IN ('CANCELADA','ANULADA')
-       AND (? IS NULL OR c.agenda_id = ?) AND (? IS NULL OR c.tipo_tramite_id = ?)
-     GROUP BY u.nombre ORDER BY citas DESC`,
-  ).bind(filtro.desde, filtro.hasta, filtro.agenda, filtro.agenda, filtro.tipo, filtro.tipo).all<{ nombre: string; citas: number }>();
-  const serie = await db.prepare(
-    `SELECT fecha, COUNT(*) AS citas FROM citas c
-     WHERE c.fecha >= ? AND c.fecha <= ? AND c.estado NOT IN ('CANCELADA','ANULADA')
-       AND (? IS NULL OR c.agenda_id = ?) AND (? IS NULL OR c.tipo_tramite_id = ?)
-     GROUP BY fecha ORDER BY fecha`,
-  ).bind(filtro.desde, filtro.hasta, filtro.agenda, filtro.agenda, filtro.tipo, filtro.tipo).all<{ fecha: string; citas: number }>();
-  const bloques = await db.prepare(
-    `SELECT fecha, hora, COUNT(*) AS citas FROM citas c
-     WHERE c.fecha >= ? AND c.fecha <= ? AND c.estado NOT IN ('CANCELADA','ANULADA')
-       AND (? IS NULL OR c.agenda_id = ?) AND (? IS NULL OR c.tipo_tramite_id = ?)
-     GROUP BY fecha, hora`,
-  ).bind(filtro.desde, filtro.hasta, filtro.agenda, filtro.agenda, filtro.tipo, filtro.tipo).all<{ fecha: string; hora: string; citas: number }>();
   const calorMapa = new Map<string, { suma: number; dias: number }>();
   for (const bloque of bloques.results) {
     const clave = `${diaSemana(bloque.fecha)}|${bloque.hora}`;

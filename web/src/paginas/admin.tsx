@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api } from "../api";
+import { api, cargarApi, leerCache } from "../api";
 import { useAuth } from "../auth";
 import { Fecha } from "../fecha";
 import { Aviso, Boton, Campo, Cargando, Vacio, claseCampo } from "../ui";
@@ -112,11 +112,11 @@ export function Admin() {
 }
 
 function Parametros() {
-  const [filas, setFilas] = useState<Parametro[] | null>(null);
+  const [filas, setFilas] = useState<Parametro[] | null>(() => leerCache<{ parametros: Parametro[] }>("/api/parametros")?.parametros ?? null);
   const [error, setError] = useState("");
   useEffect(() => {
     document.title = "Parámetros · Licencias Recoleta";
-    void api<{ parametros: Parametro[] }>("/api/parametros").then((datos) => setFilas(datos.parametros)).catch((falla: unknown) => setError(falla instanceof Error ? falla.message : "Error"));
+    void cargarApi<{ parametros: Parametro[] }>("/api/parametros", { frescoMs: 3000 }).then((datos) => setFilas(datos.parametros)).catch((falla: unknown) => setError(falla instanceof Error ? falla.message : "Error"));
   }, []);
   async function guardar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -154,14 +154,14 @@ function Parametros() {
 }
 
 function Cuentas() {
-  const [usuarios, setUsuarios] = useState<Usuario[]>([]);
+  const [usuarios, setUsuarios] = useState<Usuario[]>(() => leerCache<{ usuarios: Usuario[] }>("/api/usuarios")?.usuarios ?? []);
   const [error, setError] = useState("");
   const [nombre, setNombre] = useState("");
   const [email, setEmail] = useState("");
   const [rol, setRol] = useState("OPERADOR_AGENDA");
   const [contrasena, setContrasena] = useState("");
   useEffect(() => {
-    void api<{ usuarios: Usuario[] }>("/api/usuarios").then((datos) => setUsuarios(datos.usuarios));
+    void cargarApi<{ usuarios: Usuario[] }>("/api/usuarios", { frescoMs: 3000 }).then((datos) => setUsuarios(datos.usuarios));
   }, []);
   async function crear(evento: FormEvent) {
     evento.preventDefault();
@@ -245,12 +245,12 @@ function ClaveCuenta({ usuarios }: { usuarios: Usuario[] }) {
 }
 
 function Feriados() {
-  const [filas, setFilas] = useState<Feriado[] | null>(null);
+  const [filas, setFilas] = useState<Feriado[] | null>(() => leerCache<{ feriados: Feriado[] }>("/api/feriados")?.feriados ?? null);
   const [fecha, setFecha] = useState("");
   const [nombre, setNombre] = useState("");
   const [error, setError] = useState("");
   function cargar() {
-    void api<{ feriados: Feriado[] }>("/api/feriados")
+    void cargarApi<{ feriados: Feriado[] }>("/api/feriados")
       .then((datos) => setFilas(datos.feriados))
       .catch((falla: unknown) => {
         setFilas([]);
@@ -528,9 +528,9 @@ function Importar() {
 }
 
 function Auditoria() {
-  const [eventos, setEventos] = useState<Evento[] | null>(null);
+  const [eventos, setEventos] = useState<Evento[] | null>(() => leerCache<{ eventos: Evento[] }>("/api/auditoria")?.eventos ?? null);
   useEffect(() => {
-    void api<{ eventos: Evento[] }>("/api/auditoria").then((datos) => setEventos(datos.eventos));
+    void cargarApi<{ eventos: Evento[] }>("/api/auditoria", { frescoMs: 3000 }).then((datos) => setEventos(datos.eventos));
   }, []);
   if (!eventos) return <Cargando texto="Leyendo la auditoría…" />;
   if (eventos.length === 0) return <Vacio texto="Todavía no hay movimientos." />;
@@ -564,12 +564,12 @@ function Auditoria() {
 interface ServicioMeson { id: string; nombre: string; activo: number; orden: number }
 
 function ServiciosMeson() {
-  const [filas, setFilas] = useState<ServicioMeson[] | null>(null);
+  const [filas, setFilas] = useState<ServicioMeson[] | null>(() => leerCache<{ servicios: ServicioMeson[] }>("/api/meson/servicios?todos=1")?.servicios ?? null);
   const [nombre, setNombre] = useState("");
   const [editando, setEditando] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   function cargar() {
-    void api<{ servicios: ServicioMeson[] }>("/api/meson/servicios?todos=1")
+    void cargarApi<{ servicios: ServicioMeson[] }>("/api/meson/servicios?todos=1")
       .then((datos) => setFilas(datos.servicios))
       .catch((falla: unknown) => { setFilas([]); setError(falla instanceof Error ? falla.message : "No se pudieron leer los servicios."); });
   }
