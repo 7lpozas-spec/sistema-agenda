@@ -98,6 +98,7 @@ export function Atencion() {
   const vista = params.get("vista") === "sin-hora" && puedeSinHora ? "sin-hora" : "citas";
   const [fecha, setFecha] = useState(hoy);
   const esHoy = fecha === hoy;
+  const editable = esHoy || esAdmin;
   const busca = useRef<HTMLInputElement>(null);
   const rutNuevo = useRef<HTMLInputElement>(null);
   const [agenda, setAgenda] = useState("");
@@ -204,8 +205,8 @@ export function Atencion() {
   ], []);
   const atajos = useAtajos(useMemo(() => {
     const mover = (paso: number) => setElegida(filas[Math.min(filas.length - 1, Math.max(0, indice + paso))] ?? "");
-    const enCita = (fn: (c: Cita) => void) => () => { if (activaCita && esHoy) fn(activaCita); };
-    const enSinHora = (fn: (a: AtencionSinHora) => void) => () => { if (activaSinHora && esHoy) fn(activaSinHora); };
+    const enCita = (fn: (c: Cita) => void) => () => { if (activaCita && editable) fn(activaCita); };
+    const enSinHora = (fn: (a: AtencionSinHora) => void) => () => { if (activaSinHora && editable) fn(activaSinHora); };
     const l = enCita((c) => { if (c.estado === "AGENDADA") void marcar(c.id, "ASISTIO"); });
     const a = enCita((c) => { if (c.estado === "AGENDADA") void marcar(c.id, "ATRASADO"); });
     const n = enCita((c) => { if (c.estado === "AGENDADA") void marcar(c.id, "NO_ASISTIO"); });
@@ -223,7 +224,7 @@ export function Atencion() {
       ArrowDown: () => mover(1), ArrowUp: () => mover(-1),
       l, L: l, a, A: a, n, N: n, t, T: t, u, U: u, r, R: r,
     };
-  }, [filas, indice, activaCita, activaSinHora, vista, esHoy, puedeSinHora]), ayuda);
+  }, [filas, indice, activaCita, activaSinHora, vista, editable, puedeSinHora]), ayuda);
 
   const resumen = meson?.resumen;
   const docsPendientes = (lista?.citas ?? []).filter((cita) => cita.docs_requeridos > 0 && cita.docs_cargados < cita.docs_requeridos && cita.estado !== "NO_ASISTIO" && cita.estado !== "CANCELADA" && cita.estado !== "ANULADA").length;
@@ -292,9 +293,9 @@ export function Atencion() {
       {vista === "sin-hora" && esHoy ? <RegistroSinHora inputRef={rutNuevo} onRegistrado={(id) => { setElegida(id); cargar(); }} /> : null}
 
       {vista === "citas" ? (
-        <TablaCitas citas={citas} fecha={fecha} ahora={ahora} elegida={elegida} onElegir={setElegida} ocupado={ocupado} editable={esHoy} marcar={marcar} atender={atender} cargada={Boolean(lista)} />
+        <TablaCitas citas={citas} fecha={fecha} ahora={ahora} elegida={elegida} onElegir={setElegida} ocupado={ocupado} editable={editable} marcar={marcar} atender={atender} cargada={Boolean(lista)} />
       ) : (
-        <TablaSinHora filas={atenciones} ahora={ahora} elegida={elegida} onElegir={setElegida} ocupado={ocupado} editable={esHoy} cambiar={estadoSinHora} cargada={Boolean(meson)} />
+        <TablaSinHora filas={atenciones} ahora={ahora} elegida={elegida} onElegir={setElegida} ocupado={ocupado} editable={editable} cambiar={estadoSinHora} cargada={Boolean(meson)} />
       )}
       <Ayuda abierta={atajos.abierta} ayuda={ayuda} onCerrar={atajos.cerrar} />
     </section>
@@ -368,7 +369,7 @@ function TablaCitas({ citas, fecha, ahora, elegida, onElegir, ocupado, editable,
 }) {
   if (!cargada) return <div className="superficie h-64 animate-pulse" aria-hidden />;
   if (citas.length === 0) return <div className="superficie px-4 py-8 text-center text-sm text-muted">Sin citas</div>;
-  const fechaAbierta = fecha >= fechaHoy();
+  const fechaAbierta = fecha >= fechaHoy() || editable;
   return (
     <>
     <ul className="superficie divide-y divide-[#eef2f7] overflow-hidden md:hidden" aria-label="Citas del día">

@@ -249,9 +249,12 @@ try {
     return lienzo.toDataURL("image/jpeg", 0.8);
   })).split(",")[1], "base64");
   for (const doc of ["Carnet, frente", "Carnet, reverso"]) {
-    // Tras el primer documento la cámara pasa sola al siguiente que falta.
-    if (!(await page.getByRole("dialog", { name: doc }).isVisible())) await page.getByRole("button", { name: `Fotografiar ${doc}` }).click();
-    await page.getByRole("dialog", { name: doc }).waitFor();
+    // Tras el primer documento la cámara puede pasar sola al siguiente que falta.
+    const dialogo = page.getByRole("dialog", { name: doc });
+    try { await dialogo.waitFor({ timeout: 4000 }); } catch {
+      await page.getByRole("button", { name: `Fotografiar ${doc}` }).click({ force: true });
+      await dialogo.waitFor();
+    }
     await page.getByLabel("Subir archivo").setInputFiles({ name: "doc.jpg", mimeType: "image/jpeg", buffer: jpegPrima });
     await page.getByRole("img", { name: doc }).waitFor();
   }

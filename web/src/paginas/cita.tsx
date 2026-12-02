@@ -166,7 +166,7 @@ export function CitaDetalle() {
   if (!ficha || !cita) return <Esqueleto />;
 
   const rol = usuario?.rol;
-  const abierta = cita.fecha >= fechaHoy();
+  const abierta = cita.fecha >= fechaHoy() || rol === "ADMIN";
   const esAdmin = rol === "ADMIN";
   const instructor = abierta && (rol === "INSTRUCTOR" || rol === "ADMIN");
   const puedeMover = abierta && (rol === "ADMIN" || rol === "OPERADOR_AGENDA");

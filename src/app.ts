@@ -61,9 +61,16 @@ let hashCuentaInexistente: Promise<string> | null = null;
 function hoyChile(ahora = new Date()): string {
   return partesEnZona(ahora, ZONA).fecha;
 }
-/** Las fechas anteriores a hoy (hora de Chile) quedan de solo lectura para todos los roles. */
-function exigirFechaAbierta(fecha: string): void {
-  if (fecha < hoyChile()) throw new ErrorApp(409, "FECHA_CERRADA", "Esa fecha ya pasó. Solo se puede consultar.");
+/** Las fechas anteriores a hoy (hora de Chile) quedan de solo lectura, salvo para administración. */
+function exigirFechaAbierta(fecha: string, rol: string): void {
+  if (fecha < hoyChile() && rol !== "ADMIN") throw new ErrorApp(409, "FECHA_CERRADA", "Esa fecha ya pasó. Solo se puede consultar.");
+}
+function despuesConFecha(fecha: string, despues: Record<string, unknown>): Record<string, unknown> {
+  return fecha < hoyChile() ? { ...despues, fecha, fecha_pasada: true } : despues;
+}
+function jsonOpcional(valor: unknown): unknown {
+  if (typeof valor !== "string" || !valor) return null;
+  try { return JSON.parse(valor); } catch { return valor; }
 }
 
 function ipDe(request: Request): string {
@@ -491,7 +498,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const cita = await citaCompleta(c.env.DB, c.req.param("id"));
     if (!cita) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa cita.");
     if (!puedeCrearCita(usuario.rol, cita.agenda_id as AgendaId)) throw new ErrorApp(403, "SIN_PERMISO", "No puede reagendar esa agenda.");
-    exigirFechaAbierta(cita.fecha);
+    exigirFechaAbierta(cita.fecha, usuario.rol);
     if (cita.estado !== "AGENDADA") throw new ErrorApp(409, "ESTADO_INVALIDO", "Solo se reagenda una cita agendada.");
     const cuerpo = await leerJson(c.req.raw);
     const fecha = texto(cuerpo.fecha, "La fecha", 10, 10);
@@ -513,7 +520,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
       .bind(fecha, hora, usuario.id, ahora, cita.id).run();
     await c.env.DB.prepare("INSERT INTO cita_historial (id, cita_id, evento, antes, despues, usuario_id, at) VALUES (?, ?, 'REAGENDADA', ?, ?, ?, ?)")
       .bind(crypto.randomUUID(), cita.id, JSON.stringify({ fecha: cita.fecha, hora: cita.hora }), JSON.stringify({ fecha, hora }), usuario.id, ahora).run();
-    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "reagendar", entidad: "cita", entidadId: cita.id, antes: { fecha: cita.fecha, hora: cita.hora }, despues: { fecha, hora }, ip: ipDe(c.req.raw) });
+    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "reagendar", entidad: "cita", entidadId: cita.id, antes: { fecha: cita.fecha, hora: cita.hora }, despues: despuesConFecha(cita.fecha, { fecha, hora }), ip: ipDe(c.req.raw) });
     if (cita.email) {
       const mensaje = await armarCorreo(c.env.DB, "REAGENDAMIENTO", { ...(await variablesCorreo(c.env, cita, tipo!, fecha, hora)), fecha_anterior: formatearFecha(cita.fecha) }, cita.id, cita.email);
       if (mensaje) await despachar(c.env, mensaje);
@@ -527,7 +534,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const cita = await citaCompleta(c.env.DB, c.req.param("id"));
     if (!cita) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa cita.");
     if (!puedeConfirmarAsistencia(usuario.rol, cita.agenda_id as AgendaId)) throw new ErrorApp(403, "SIN_PERMISO", "No puede marcar la asistencia de esa agenda.");
-    exigirFechaAbierta(cita.fecha);
+    exigirFechaAbierta(cita.fecha, usuario.rol);
     if (usuario.rol === "RECEPCION" && cita.fecha !== partesEnZona(new Date(), "America/Santiago").fecha) {
       throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo marca la asistencia de hoy.");
     }
@@ -538,7 +545,8 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     if (estado === "AGENDADA") {
       const hoyDeshacer = partesEnZona(ahora, "America/Santiago").fecha;
       const cierreDelDia = cita.estado === "NO_ASISTIO" && cita.fecha === hoyDeshacer && (usuario.rol === "ADMIN" || usuario.rol === "RECEPCION");
-      if (!cita.asistencia_at && !cierreDelDia) throw new ErrorApp(409, "ESTADO_INVALIDO", "Esa cita no tiene una asistencia que deshacer.");
+      const correccionAdmin = usuario.rol === "ADMIN" && cita.fecha < hoyDeshacer && ["NO_ASISTIO", "ASISTIO", "ATRASADO"].includes(cita.estado);
+      if (!cita.asistencia_at && !cierreDelDia && !correccionAdmin) throw new ErrorApp(409, "ESTADO_INVALIDO", "Esa cita no tiene una asistencia que deshacer.");
       const limite = cita.asistencia_at ? new Date(cita.asistencia_at).getTime() + minutos * 60_000 : 0;
       if (!cierreDelDia && ahora.getTime() > limite && usuario.rol !== "ADMIN") throw new ErrorApp(403, "FUERA_DE_PLAZO", "Pasaron los 15 minutos. Solo administración puede corregirla.");
     } else if (!["ASISTIO", "ATRASADO", "NO_ASISTIO"].includes(estado)) {
@@ -546,7 +554,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     }
     await c.env.DB.prepare("UPDATE citas SET estado = ?, asistencia_marcada_por = ?, asistencia_at = ?, actualizado_at = ? WHERE id = ?")
       .bind(estado, usuario.id, estado === "AGENDADA" ? null : ahora.toISOString(), ahora.toISOString(), cita.id).run();
-    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "asistencia", entidad: "cita", entidadId: cita.id, antes: { estado: cita.estado }, despues: { estado }, ip: ipDe(c.req.raw) });
+    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "asistencia", entidad: "cita", entidadId: cita.id, antes: { estado: cita.estado }, despues: despuesConFecha(cita.fecha, { estado }), ip: ipDe(c.req.raw) });
     await avisarOficina(c.env, { tipo: "cita", citaId: cita.id });
     return c.json({ ok: true });
   });
@@ -663,7 +671,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const motivo = texto(cuerpo.motivo, "El motivo", 3, 200);
     if (!Number.isInteger(tope) || tope < 1) throw new ErrorApp(400, "DATO_INVALIDO", "El tope diario debe ser un entero mayor que cero.");
     if (!fechaValida(desde) || !fechaValida(hasta) || hasta < desde) throw new ErrorApp(400, "DATO_INVALIDO", "Revise el rango de fechas.");
-    exigirFechaAbierta(desde);
+    exigirFechaAbierta(desde, c.get("usuario").rol);
     let advertencia: string | null = null;
     if (agenda === "PRIMERA_VEZ") {
       const dia = await c.env.DB.prepare("SELECT capacidad FROM cupos_dia WHERE agenda_id = 'PRIMERA_VEZ' AND fecha = ?").bind(desde).first<{ capacidad: number }>();
@@ -688,7 +696,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const fecha = texto(cuerpo.fecha, "La fecha", 10, 10);
     const motivo = texto(cuerpo.motivo, "El motivo", 3, 200);
     if (!fechaValida(fecha)) throw new ErrorApp(400, "DATO_INVALIDO", "La fecha no es válida.");
-    exigirFechaAbierta(fecha);
+    exigirFechaAbierta(fecha, c.get("usuario").rol);
     const examinador = await c.env.DB.prepare("SELECT id FROM examinadores WHERE activo = 1 LIMIT 1").first<{ id: string }>();
     if (!examinador) throw new ErrorApp(409, "SIN_EXAMINADOR", "No hay un examinador activo.");
     await c.env.DB.prepare(
@@ -720,7 +728,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     for (const item of movimientos) {
       if (!esObjeto(item)) continue;
       const cita = await citaCompleta(c.env.DB, String(item.citaId ?? ""));
-      if (!cita || cita.estado !== "AGENDADA" || cita.fecha < hoyChile()) continue;
+      if (!cita || cita.estado !== "AGENDADA" || (cita.fecha < hoyChile() && c.get("usuario").rol !== "ADMIN")) continue;
       const fecha = String(item.fecha ?? "");
       const hora = String(item.hora ?? "");
       if (!fechaValida(fecha) || !/^\d{2}:\d{2}$/.test(hora)) continue;
@@ -807,10 +815,21 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
   api.get("/auditoria", async (c) => {
     if (c.get("usuario").rol !== "ADMIN") throw new ErrorApp(403, "SIN_PERMISO", "Solo administración ve la auditoría.");
     const filas = await c.env.DB.prepare(
-      `SELECT a.id, a.accion, a.entidad, a.entidad_id, a.at, u.nombre AS usuario FROM auditoria a
+      `SELECT a.id, a.accion, a.entidad, a.entidad_id, a.antes, a.despues, a.at, u.nombre AS usuario FROM auditoria a
        LEFT JOIN usuarios u ON u.id = a.usuario_id ORDER BY a.at DESC LIMIT 200`,
-    ).all();
-    return c.json({ eventos: filas.results });
+    ).all<{ id: string; accion: string; entidad: string; entidad_id: string | null; antes: string | null; despues: string | null; at: string; usuario: string | null }>();
+    return c.json({
+      eventos: filas.results.map((fila) => ({
+        id: fila.id,
+        accion: fila.accion,
+        entidad: fila.entidad,
+        entidadId: fila.entidad_id,
+        antes: jsonOpcional(fila.antes),
+        despues: jsonOpcional(fila.despues),
+        at: fila.at,
+        usuario: fila.usuario,
+      })),
+    });
   });
 
   api.get("/estadisticas", async (c) => {
@@ -1007,12 +1026,12 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     if (!cita) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa cita.");
     if (!puedeConfirmarAsistencia(usuario.rol, cita.agenda_id as AgendaId)) throw new ErrorApp(403, "SIN_PERMISO", "No puede marcar la atención.");
     const hoy = partesEnZona(new Date(), "America/Santiago").fecha;
-    exigirFechaAbierta(cita.fecha);
+    exigirFechaAbierta(cita.fecha, usuario.rol);
     if (usuario.rol === "RECEPCION" && cita.fecha !== hoy) throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo atiende las citas de hoy.");
     if (cita.estado !== "ASISTIO" && cita.estado !== "ATRASADO") throw new ErrorApp(409, "ESTADO_INVALIDO", "Primero marque la llegada.");
     const marca = new Date().toISOString();
     await c.env.DB.prepare("UPDATE citas SET atencion_at = ?, actualizado_por = ?, actualizado_at = ? WHERE id = ?").bind(marca, usuario.id, marca, cita.id).run();
-    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "atencion", entidad: "cita", entidadId: cita.id, despues: { atencion_at: marca }, ip: ipDe(c.req.raw) });
+    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "atencion", entidad: "cita", entidadId: cita.id, despues: despuesConFecha(cita.fecha, { atencion_at: marca }), ip: ipDe(c.req.raw) });
     await avisarOficina(c.env, { tipo: "cita", citaId: cita.id });
     return c.json({ ok: true, atencionAt: marca });
   });
@@ -1040,7 +1059,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const agenda = texto(cuerpo.agendaId, "La agenda", 3, 20);
     const fecha = texto(cuerpo.fecha, "La fecha", 10, 10);
     if (!esAgenda(agenda) || !fechaValida(fecha)) throw new ErrorApp(400, "DATO_INVALIDO", "La agenda o la fecha no es válida.");
-    exigirFechaAbierta(fecha);
+    exigirFechaAbierta(fecha, c.get("usuario").rol);
     const citas = await citasDelCierre(c.env.DB, agenda, fecha, null);
     const propuestas = await proponerTrasCierre(c.env.DB, agenda, new Date(), citas, { fecha });
     return c.json({ citas, propuestas });
@@ -1055,7 +1074,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const motivo = typeof cuerpo.motivo === "string" ? cuerpo.motivo.trim() : "";
     if (!esAgenda(agenda) || !fechaValida(fecha)) throw new ErrorApp(400, "DATO_INVALIDO", "La agenda o la fecha no es válida.");
     if (hora && !/^\d{2}:\d{2}$/.test(hora)) throw new ErrorApp(400, "DATO_INVALIDO", "La hora no es válida.");
-    exigirFechaAbierta(fecha);
+    exigirFechaAbierta(fecha, c.get("usuario").rol);
     if (!hora && motivo.length < 3) throw new ErrorApp(400, "DATO_INVALIDO", "El motivo del día es obligatorio.");
     const movimientos = Array.isArray(cuerpo.movimientos) ? cuerpo.movimientos.filter(esObjeto).slice(0, 80).map((item) => ({
       citaId: String(item.citaId ?? ""),
@@ -1083,7 +1102,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const hechos: { id: string; fecha: string; hora: string }[] = [];
     for (const item of movimientos) {
       const cita = await citaCompleta(c.env.DB, String(item.citaId ?? ""));
-      if (!cita || cita.estado !== "AGENDADA" || cita.fecha < hoyChile()) continue;
+      if (!cita || cita.estado !== "AGENDADA" || (cita.fecha < hoyChile() && c.get("usuario").rol !== "ADMIN")) continue;
       const fecha = typeof item.fecha === "string" ? item.fecha : "";
       const hora = typeof item.hora === "string" ? item.hora : "";
       if (!fechaValida(fecha) || !/^\d{2}:\d{2}$/.test(hora)) continue;
@@ -1194,7 +1213,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
       hoy: partesEnZona(ahora, "America/Santiago").fecha, ahora,
       minutosDeshacer: Number(await parametro(c.env.DB, "minutos_deshacer_asistencia", "15")),
     });
-    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "estado_meson", entidad: "atencion_meson", entidadId: c.req.param("id"), antes: { estado: resultado.antes }, despues: { estado: resultado.despues }, ip: ipDe(c.req.raw) });
+    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "estado_meson", entidad: "atencion_meson", entidadId: c.req.param("id"), antes: { estado: resultado.antes }, despues: resultado.fila ? despuesConFecha(resultado.fila.fecha, { estado: resultado.despues }) : { estado: resultado.despues }, ip: ipDe(c.req.raw) });
     await avisarOficina(c.env, { tipo: "meson" });
     return c.json({ ok: true, atencion: resultado.fila });
   });
@@ -1284,7 +1303,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const hora = texto(cuerpo.hora, "La hora", 5, 5);
     if (!esAgenda(agenda)) throw new ErrorApp(400, "DATO_INVALIDO", "La agenda no existe.");
     if (!fechaValida(fecha) || !/^\d{2}:\d{2}$/.test(hora)) throw new ErrorApp(400, "DATO_INVALIDO", "La fecha o la hora no es válida.");
-    exigirFechaAbierta(fecha);
+    exigirFechaAbierta(fecha, c.get("usuario").rol);
     const citas = await citasDelCierre(c.env.DB, agenda, fecha, hora);
     const propuestas = await proponerTrasCierre(c.env.DB, agenda, new Date(), citas, { fecha, hora });
     return c.json({ citas, propuestas });
@@ -1296,7 +1315,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const cita = await citaCompleta(c.env.DB, c.req.param("id"));
     if (!cita) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa cita.");
     if (cita.agenda_id !== "PRIMERA_VEZ") throw new ErrorApp(409, "ESTADO_INVALIDO", "El resultado corresponde al examen de primera vez.");
-    exigirFechaAbierta(cita.fecha);
+    exigirFechaAbierta(cita.fecha, usuario.rol);
     const cuerpo = await leerJson(c.req.raw);
     const resultado = texto(cuerpo.resultado, "El resultado", 8, 10);
     if (resultado !== "APROBADO" && resultado !== "REPROBADO" && resultado !== "NO_ASISTIO") {
@@ -1306,7 +1325,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const estado = resultado === "NO_ASISTIO" ? "NO_ASISTIO" : cita.estado === "AGENDADA" ? "ASISTIO" : cita.estado;
     await c.env.DB.prepare("UPDATE citas SET resultado = ?, estado = ?, actualizado_at = ?, actualizado_por = ? WHERE id = ?")
       .bind(resultado, estado, ahora, usuario.id, cita.id).run();
-    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "resultado", entidad: "cita", entidadId: cita.id, despues: { resultado }, ip: ipDe(c.req.raw) });
+    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "resultado", entidad: "cita", entidadId: cita.id, despues: despuesConFecha(cita.fecha, { resultado }), ip: ipDe(c.req.raw) });
     await avisarOficina(c.env, { tipo: "cita", citaId: cita.id });
     return c.json({ ok: true, resultado });
   });
@@ -1330,7 +1349,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     const cita = await citaCompleta(c.env.DB, c.req.param("id") ?? "");
     if (!cita) throw new ErrorApp(404, "NO_ENCONTRADO", "No existe esa cita.");
     if (!puedeCrearCita(usuario.rol, cita.agenda_id as AgendaId)) throw new ErrorApp(403, "SIN_PERMISO", "No puede modificar esa agenda.");
-    exigirFechaAbierta(cita.fecha);
+    exigirFechaAbierta(cita.fecha, usuario.rol);
     const cuerpo = await leerJson(c.req.raw);
     const motivo = texto(cuerpo.motivo, "El motivo", 3, 200);
     if (cita.estado !== "AGENDADA" && cita.estado !== "ATRASADO") throw new ErrorApp(409, "ESTADO_INVALIDO", "Esa cita ya no se puede cambiar.");
@@ -1347,7 +1366,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
       .bind(estado, motivo, new Date().toISOString(), usuario.id, cita.id).run();
     await c.env.DB.prepare("INSERT INTO cita_historial (id, cita_id, evento, antes, despues, usuario_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .bind(crypto.randomUUID(), cita.id, estado, JSON.stringify({ estado: cita.estado }), JSON.stringify({ estado, motivo }), usuario.id, new Date().toISOString()).run();
-    await auditar(c.env.DB, { usuarioId: usuario.id, accion: estado.toLowerCase(), entidad: "cita", entidadId: cita.id, antes: { estado: cita.estado }, despues: { estado, motivo }, ip: ipDe(c.req.raw) });
+    await auditar(c.env.DB, { usuarioId: usuario.id, accion: estado.toLowerCase(), entidad: "cita", entidadId: cita.id, antes: { estado: cita.estado }, despues: despuesConFecha(cita.fecha, { estado, motivo }), ip: ipDe(c.req.raw) });
     if (cita.email) {
       const tipo = await tipoPorId(c.env.DB, cita.tipo_tramite_id);
       const mensaje = await armarCorreo(c.env.DB, "CANCELACION", await variablesCorreo(c.env, cita, tipo!, cita.fecha, cita.hora), cita.id, cita.email);
@@ -1420,7 +1439,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     if (!puedeFotografiar(usuario.rol, cita.agenda_id as AgendaId)) {
       throw new ErrorApp(403, "SIN_PERMISO", "No puede cargar documentos de esa cita.");
     }
-    exigirFechaAbierta(cita.fecha);
+    exigirFechaAbierta(cita.fecha, usuario.rol);
     if (usuario.rol === "RECEPCION" && cita.fecha !== partesEnZona(new Date(), "America/Santiago").fecha) {
       throw new ErrorApp(403, "SIN_PERMISO", "Recepción solo carga documentos de las citas de hoy.");
     }
@@ -1477,7 +1496,7 @@ export function createApp(): Hono<{ Bindings: Env; Variables: Variables }> {
     }
     await c.env.DB.batch(sentencias);
     const docs = await estadoDocumentos(c.env.DB, cita.id, { agenda_id: cita.agenda_id, tipo });
-    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "doc_subido", entidad: "documento", entidadId: id, despues: { tipo: tipoDoc, ruta, drive: Boolean(driveId) }, ip: ipDe(c.req.raw) });
+    await auditar(c.env.DB, { usuarioId: usuario.id, accion: "doc_subido", entidad: "documento", entidadId: id, despues: despuesConFecha(cita.fecha, { tipo: tipoDoc, ruta, drive: Boolean(driveId), citaId: cita.id }), ip: ipDe(c.req.raw) });
     await avisarOficina(c.env, { tipo: "foto", citaId: cita.id, agendaId: cita.agenda_id });
     return c.json({
       documento: { id, tipo: tipoDoc, bytes: bytes.byteLength, ruta, pagina, almacen: driveId ? "drive" : "local" },

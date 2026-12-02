@@ -183,6 +183,31 @@ try {
   assert.ok(meson.texto.includes(`"'=HIPERVINCULO(""x"");`), "la celda con fórmula no quedó neutralizada");
   assert.doesNotMatch(meson.texto, /(^|;)=/m);
 
+  // Administración puede editar una cita de fecha pasada y queda registro en la auditoría.
+  let pasadaAdmin = null;
+  for (let dia = -1; dia > -20 && !pasadaAdmin; dia -= 1) {
+    const lista = await api(page, `/api/lista-dia?fecha=${fechaEn(dia)}`);
+    const filas = lista.json?.citas ?? [];
+    pasadaAdmin = filas.find((c) => c.estado === "AGENDADA") ?? filas.find((c) => c.estado === "NO_ASISTIO") ?? filas.find((c) => c.estado === "ASISTIO") ?? null;
+  }
+  assert.ok(pasadaAdmin, "sin cita pasada para administración");
+  const estadoInicial = pasadaAdmin.estado;
+  await page.goto(`${base}/citas/${pasadaAdmin.id}`);
+  await page.getByRole("heading", { level: 1 }).first().waitFor();
+  if (estadoInicial === "AGENDADA") await page.getByRole("button", { name: "Asistió", exact: true }).waitFor();
+  else await page.getByRole("button", { name: /^Deshacer/ }).waitFor();
+  await page.screenshot({ path: `${salida}/07-ficha-admin-fecha-pasada.png` });
+  const destino = estadoInicial === "AGENDADA" ? "ASISTIO" : "AGENDADA";
+  const edicion = await api(page, `/api/citas/${pasadaAdmin.id}/asistencia`, { method: "POST", body: { estado: destino } });
+  assert.equal(edicion.status, 200);
+  const bitacora = await api(page, "/api/auditoria");
+  const evento = (bitacora.json.eventos ?? []).find((e) => e.entidadId === pasadaAdmin.id && e.accion === "asistencia" && e.despues?.fecha_pasada);
+  assert.ok(evento, "falta el registro de auditoría de la fecha pasada");
+  assert.equal(evento.despues.estado, destino);
+  assert.ok(evento.usuario);
+  assert.ok(evento.at);
+  await api(page, `/api/citas/${pasadaAdmin.id}/asistencia`, { method: "POST", body: { estado: estadoInicial } });
+
   const correo = `temporal.${Date.now()}@ejemplo.cl`;
   const inicial = `Tmp-${Math.random().toString(36).slice(2)}A9z`;
   const nueva = `Tmp-${Math.random().toString(36).slice(2)}B8y`;

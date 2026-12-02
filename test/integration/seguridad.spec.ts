@@ -198,51 +198,82 @@ describe("CSV solo con datos", () => {
   });
 });
 
+async function ultimoEvento(entidadId: string, accion: string) {
+  return env.DB.prepare(
+    "SELECT usuario_id, accion, entidad, entidad_id, antes, despues, at FROM auditoria WHERE entidad_id = ? AND accion = ? ORDER BY at DESC LIMIT 1",
+  ).bind(entidadId, accion).first<{ usuario_id: string; accion: string; entidad: string; entidad_id: string; antes: string | null; despues: string; at: string }>();
+}
+
 describe("fechas pasadas de solo lectura", () => {
-  it("rechaza cambios en citas de días anteriores para todos los roles, administración incluida", async () => {
+  it("rechaza cambios en citas de días anteriores para todos los roles excepto administración", async () => {
     const ayer = sumarDias(hoy(), -1);
-    const admin = await entrar("ADMIN");
     const operador = await entrar("OPERADOR_AGENDA");
     const instructor = await entrar("INSTRUCTOR");
     const recepcion = await entrar("RECEPCION");
     const cerrada = (r: { status: number; json: unknown }) => [r.status, (r.json as { codigo?: string } | null)?.codigo];
-    for (const sesion of [admin, operador]) {
-      const cita = await citaDirecta({ fecha: ayer });
-      expect(cerrada(await llamar(`/citas/${cita}/cancelar`, { method: "POST", sesion, body: { motivo: "Prueba" } }))).toEqual([409, "FECHA_CERRADA"]);
-      expect(cerrada(await llamar(`/citas/${cita}/anular`, { method: "POST", sesion, body: { motivo: "Prueba" } }))).toEqual([409, "FECHA_CERRADA"]);
-      expect(cerrada(await llamar(`/citas/${cita}/reagendar`, { method: "POST", sesion, body: { fecha: sumarDias(hoy(), 3), hora: "10:00" } }))).toEqual([409, "FECHA_CERRADA"]);
-      expect(cerrada(await llamar(`/citas/${cita}/asistencia`, { method: "POST", sesion, body: { estado: "ASISTIO" } }))).toEqual([409, "FECHA_CERRADA"]);
-      expect((await subirDocumento(cita, "CARNET_FRENTE", sesion)).status).toBe(409);
-      const llego = await citaDirecta({ fecha: ayer, estado: "ASISTIO" });
-      expect(cerrada(await llamar(`/citas/${llego}/atencion`, { method: "POST", sesion, body: {} }))).toEqual([409, "FECHA_CERRADA"]);
-      expect(cerrada(await llamar(`/citas/${llego}/asistencia`, { method: "POST", sesion, body: { estado: "AGENDADA" } }))).toEqual([409, "FECHA_CERRADA"]);
-      const movidas = await llamar("/config/reubicar", { method: "POST", sesion, body: { movimientos: [{ citaId: cita, fecha: sumarDias(hoy(), 3), hora: "10:00" }] } });
-      expect((movidas.json as { reubicadas: number }).reubicadas).toBe(0);
-      const bloque = await llamar("/config/reagendar-bloque", { method: "POST", sesion, body: { movimientos: [{ citaId: cita, fecha: sumarDias(hoy(), 3), hora: "10:00" }] } });
-      expect((bloque.json as { reagendadas: number }).reagendadas).toBe(0);
-    }
-    const sinMarcar = await citaDirecta({ fecha: ayer });
-    expect(cerrada(await llamar(`/citas/${sinMarcar}/asistencia`, { method: "POST", sesion: recepcion, body: { estado: "NO_ASISTIO" } }))).toEqual([409, "FECHA_CERRADA"]);
-    for (const sesion of [admin, instructor]) {
-      const examen = await citaDirecta({ fecha: ayer, agenda: "PRIMERA_VEZ", tipo: "EXAMEN_PRACTICO" });
-      expect(cerrada(await llamar(`/citas/${examen}/resultado`, { method: "POST", sesion, body: { resultado: "APROBADO" } }))).toEqual([409, "FECHA_CERRADA"]);
-    }
+    const cita = await citaDirecta({ fecha: ayer });
+    expect(cerrada(await llamar(`/citas/${cita}/cancelar`, { method: "POST", sesion: operador, body: { motivo: "Prueba" } }))).toEqual([409, "FECHA_CERRADA"]);
+    expect(cerrada(await llamar(`/citas/${cita}/anular`, { method: "POST", sesion: operador, body: { motivo: "Prueba" } }))).toEqual([409, "FECHA_CERRADA"]);
+    expect(cerrada(await llamar(`/citas/${cita}/reagendar`, { method: "POST", sesion: operador, body: { fecha: sumarDias(hoy(), 3), hora: "10:00" } }))).toEqual([409, "FECHA_CERRADA"]);
+    expect(cerrada(await llamar(`/citas/${cita}/asistencia`, { method: "POST", sesion: operador, body: { estado: "ASISTIO" } }))).toEqual([409, "FECHA_CERRADA"]);
+    expect((await subirDocumento(cita, "CARNET_FRENTE", operador)).status).toBe(409);
+    const llego = await citaDirecta({ fecha: ayer, estado: "ASISTIO" });
+    expect(cerrada(await llamar(`/citas/${llego}/atencion`, { method: "POST", sesion: operador, body: {} }))).toEqual([409, "FECHA_CERRADA"]);
+    expect(cerrada(await llamar(`/citas/${llego}/asistencia`, { method: "POST", sesion: operador, body: { estado: "AGENDADA" } }))).toEqual([409, "FECHA_CERRADA"]);
+    const movidas = await llamar("/config/reubicar", { method: "POST", sesion: operador, body: { movimientos: [{ citaId: cita, fecha: sumarDias(hoy(), 3), hora: "10:00" }] } });
+    expect((movidas.json as { reubicadas: number }).reubicadas).toBe(0);
+    const bloque = await llamar("/config/reagendar-bloque", { method: "POST", sesion: operador, body: { movimientos: [{ citaId: cita, fecha: sumarDias(hoy(), 3), hora: "10:00" }] } });
+    expect((bloque.json as { reagendadas: number }).reagendadas).toBe(0);
+    expect(cerrada(await llamar(`/citas/${cita}/asistencia`, { method: "POST", sesion: recepcion, body: { estado: "NO_ASISTIO" } }))).toEqual([409, "FECHA_CERRADA"]);
+    const examen = await citaDirecta({ fecha: ayer, agenda: "PRIMERA_VEZ", tipo: "EXAMEN_PRACTICO" });
+    expect(cerrada(await llamar(`/citas/${examen}/resultado`, { method: "POST", sesion: instructor, body: { resultado: "APROBADO" } }))).toEqual([409, "FECHA_CERRADA"]);
     for (const [ruta, body] of [
       ["/config/bloquear-dia", { agendaId: "GENERAL", fecha: ayer, motivo: "Prueba" }],
       ["/bloques/bloquear", { agendaId: "GENERAL", fecha: ayer, hora: "09:00" }],
-      ["/config/cierre/confirmar", { agendaId: "GENERAL", fecha: ayer, motivo: "Prueba", movimientos: [] }],
-      ["/config/examinadores/ausencia", { fecha: ayer, motivo: "Prueba" }],
-      ["/config/sobrecupos", { agendaId: "GENERAL", fechaDesde: ayer, fechaHasta: hoy(), topePorDia: 2, motivo: "Prueba" }],
     ] as const) {
-      expect([ruta, ...cerrada(await llamar(ruta, { method: "POST", sesion: admin, body }))]).toEqual([ruta, 409, "FECHA_CERRADA"]);
+      expect([ruta, ...cerrada(await llamar(ruta, { method: "POST", sesion: operador, body }))]).toEqual([ruta, 409, "FECHA_CERRADA"]);
     }
     const atencion = crypto.randomUUID();
     await env.DB.prepare(
       "INSERT INTO atenciones_meson (id, fecha, numero, rut, nombre, servicio_id, estado, llegada_at, registrado_por) VALUES (?, ?, 1, '11111111-1', 'Ana Prueba', 'CONSULTA', 'EN_ESPERA', ?, 'demo')",
     ).bind(atencion, ayer, new Date().toISOString()).run();
-    for (const sesion of [admin, recepcion]) {
-      expect(cerrada(await llamar(`/meson/${atencion}/estado`, { method: "POST", sesion, body: { estado: "ATENDIDO" } }))).toEqual([409, "FECHA_CERRADA"]);
-    }
+    expect(cerrada(await llamar(`/meson/${atencion}/estado`, { method: "POST", sesion: recepcion, body: { estado: "ATENDIDO" } }))).toEqual([409, "FECHA_CERRADA"]);
+  });
+
+  it("permite a administración modificar una cita de fecha pasada y deja registro en la auditoría", async () => {
+    const ayer = sumarDias(hoy(), -1);
+    const admin = await entrar("ADMIN");
+    const yo = ((await llamar("/me", { sesion: admin })).json as { usuario: { id: string } }).usuario.id;
+    const cita = await citaDirecta({ fecha: ayer });
+    const asistencia = await llamar(`/citas/${cita}/asistencia`, { method: "POST", sesion: admin, body: { estado: "ASISTIO" } });
+    expect(asistencia.status).toBe(200);
+    const eventoAsistencia = await ultimoEvento(cita, "asistencia");
+    expect(eventoAsistencia?.usuario_id).toBe(yo);
+    expect(eventoAsistencia?.at).toBeTruthy();
+    expect(JSON.parse(eventoAsistencia!.antes ?? "{}")).toEqual({ estado: "AGENDADA" });
+    expect(JSON.parse(eventoAsistencia!.despues)).toMatchObject({ estado: "ASISTIO", fecha: ayer, fecha_pasada: true });
+    expect((await llamar(`/citas/${cita}/atencion`, { method: "POST", sesion: admin, body: {} })).status).toBe(200);
+    expect(JSON.parse((await ultimoEvento(cita, "atencion"))!.despues)).toMatchObject({ fecha_pasada: true, fecha: ayer });
+    expect((await subirDocumento(cita, "CARNET_FRENTE", admin)).status).toBe(201);
+    const doc = await env.DB.prepare("SELECT id FROM documentos WHERE cita_id = ? AND vigente = 1").bind(cita).first<{ id: string }>();
+    expect(JSON.parse((await ultimoEvento(doc!.id, "doc_subido"))!.despues)).toMatchObject({ fecha_pasada: true, fecha: ayer, citaId: cita, tipo: "CARNET_FRENTE" });
+    const otra = await citaDirecta({ fecha: ayer, hora: "09:15" });
+    expect((await llamar(`/citas/${otra}/cancelar`, { method: "POST", sesion: admin, body: { motivo: "Corrección de prueba" } })).status).toBe(200);
+    expect(JSON.parse((await ultimoEvento(otra, "cancelada"))!.despues)).toMatchObject({ estado: "CANCELADA", fecha_pasada: true, fecha: ayer });
+    const examen = await citaDirecta({ fecha: ayer, agenda: "PRIMERA_VEZ", tipo: "EXAMEN_PRACTICO", hora: "10:00" });
+    expect((await llamar(`/citas/${examen}/resultado`, { method: "POST", sesion: admin, body: { resultado: "APROBADO" } })).status).toBe(200);
+    expect(JSON.parse((await ultimoEvento(examen, "resultado"))!.despues)).toMatchObject({ resultado: "APROBADO", fecha_pasada: true, fecha: ayer });
+    const atencion = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO atenciones_meson (id, fecha, numero, rut, nombre, servicio_id, estado, llegada_at, registrado_por) VALUES (?, ?, 2, '11111111-1', 'Ana Prueba', 'CONSULTA', 'EN_ESPERA', ?, 'demo')",
+    ).bind(atencion, ayer, new Date().toISOString()).run();
+    expect((await llamar(`/meson/${atencion}/estado`, { method: "POST", sesion: admin, body: { estado: "ATENDIDO" } })).status).toBe(200);
+    expect(JSON.parse((await ultimoEvento(atencion, "estado_meson"))!.despues)).toMatchObject({ estado: "ATENDIDO", fecha_pasada: true, fecha: ayer });
+    const listado = await llamar("/auditoria", { sesion: admin });
+    expect(listado.status).toBe(200);
+    const visto = ((listado.json as { eventos: { entidadId: string; despues: { fecha_pasada?: boolean } }[] }).eventos)
+      .find((evento) => evento.entidadId === cita);
+    expect(visto?.despues.fecha_pasada).toBe(true);
   });
 
   it("deja consultar otras fechas a recepción y mantiene el resultado del mismo día y el cierre automático", async () => {

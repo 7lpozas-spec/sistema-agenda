@@ -49,8 +49,22 @@ interface Evento {
   id: string;
   accion: string;
   entidad: string;
+  entidadId?: string | null;
+  antes?: Record<string, unknown> | null;
+  despues?: Record<string, unknown> | null;
   at: string;
   usuario: string | null;
+}
+function textoCambio(evento: Evento): string {
+  const antes = evento.antes ?? {};
+  const despues = evento.despues ?? {};
+  if (typeof antes.estado === "string" && typeof despues.estado === "string" && antes.estado !== despues.estado) {
+    return `${antes.estado} → ${despues.estado}`;
+  }
+  if (typeof despues.resultado === "string") return despues.resultado;
+  if (typeof despues.tipo === "string") return despues.tipo;
+  if (typeof despues.fecha === "string" && typeof despues.hora === "string") return `${despues.fecha} ${despues.hora}`;
+  return `${evento.accion} · ${evento.entidad}`;
 }
 interface Horario {
   id: string;
@@ -529,6 +543,7 @@ function Auditoria() {
             <th scope="col" className="px-3 py-2">Cuándo</th>
             <th scope="col" className="px-3 py-2">Quién</th>
             <th scope="col" className="px-3 py-2">Acción</th>
+            <th scope="col" className="px-3 py-2">Cambio</th>
           </tr>
         </thead>
         <tbody>
@@ -537,6 +552,7 @@ function Auditoria() {
               <td className="px-3 py-2">{evento.at.slice(0, 16).replace("T", " ")}</td>
               <td className="px-3 py-2">{evento.usuario ?? "sistema"}</td>
               <td className="px-3 py-2">{evento.accion} · {evento.entidad}</td>
+              <td className="px-3 py-2">{textoCambio(evento)}</td>
             </tr>
           ))}
         </tbody>

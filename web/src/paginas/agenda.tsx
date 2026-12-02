@@ -72,6 +72,9 @@ export function Agenda() {
     agendaId === "GENERAL" ? "Agenda general" : "Agenda primera vez";
   const puedeReservar =
     usuario?.rol === "ADMIN" || usuario?.rol === "OPERADOR_AGENDA";
+  const esAdmin = usuario?.rol === "ADMIN";
+  const diaEditable = (dia: string) => dia >= fechaHoy() || esAdmin;
+  const llegadaEditable = (dia: string) => dia === fechaHoy() || (esAdmin && dia < fechaHoy());
   const [dias, setDias] = useState<Dia[]>([]);
   const [mes, setMes] = useState<DiaMes[]>([]);
   const [laborables, setLaborables] = useState([1, 2, 3, 4, 5, 6]);
@@ -208,7 +211,7 @@ export function Agenda() {
   const nueva = (hora = "", dia = fechaReserva, rut = "") =>
     `/citas/nueva?agenda=${agenda}&fecha=${dia}&hora=${hora}&volver=${vuelta}${rut ? `&rut=${encodeURIComponent(rut)}` : ""}`;
   const sePuedeReservar = (dia: string, bloque: Bloque) =>
-    bloque.reservable ??
+    (esAdmin && dia < fechaHoy() ? bloque.usados < bloque.capacidad : bloque.reservable) ??
     (bloquePosterior(dia, bloque.hora, ahora) && bloque.usados < bloque.capacidad);
   function pedirMover(cita: Cita, hora: string) {
     if (!puedeReservar || cita.estado !== "AGENDADA" || cita.hora === hora) return;
@@ -674,7 +677,7 @@ export function Agenda() {
                       </div>
                     </dl>
                     <div className="grid gap-2">
-                      {elegida.estado === "AGENDADA" && fecha === fechaHoy() ? (
+                      {elegida.estado === "AGENDADA" && llegadaEditable(fecha) ? (
                         <button
                           type="button"
                           disabled={guardando}
@@ -688,7 +691,7 @@ export function Agenda() {
                           {guardando ? "Guardando…" : "Marcar llegada"}
                         </button>
                       ) : null}
-                      {puedeReservar && elegida.estado === "AGENDADA" && fecha >= fechaHoy() ? (
+                      {puedeReservar && elegida.estado === "AGENDADA" && diaEditable(fecha) ? (
                         <MoverCita
                           bloques={bloques.filter((b) => b.hora !== elegida.hora && sePuedeReservar(fecha, b))}
                           guardando={guardando}
@@ -696,10 +699,10 @@ export function Agenda() {
                         />
                       ) : null}
                       <Link
-                        className={fecha >= fechaHoy() && (elegida.docs_cargados ?? 0) < (elegida.docs_requeridos ?? 0) ? "btn bg-pine text-white" : "btn border border-line bg-white"}
+                        className={diaEditable(fecha) && (elegida.docs_cargados ?? 0) < (elegida.docs_requeridos ?? 0) ? "btn bg-pine text-white" : "btn border border-line bg-white"}
                         to={`/citas/${elegida.id}`}
                       >
-                        {fecha >= fechaHoy() && (elegida.docs_cargados ?? 0) < (elegida.docs_requeridos ?? 0) ? "Fotografiar documentos" : "Abrir ficha"}
+                        {diaEditable(fecha) && (elegida.docs_cargados ?? 0) < (elegida.docs_requeridos ?? 0) ? "Fotografiar documentos" : "Abrir ficha"}
                       </Link>
                     </div>
                   </>
