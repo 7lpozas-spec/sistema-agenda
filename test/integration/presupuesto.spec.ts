@@ -95,4 +95,47 @@ describe("presupuesto de consultas D1", () => {
     const lote = await medir(() => publicarCuposLote(env.DB, new Date("2026-11-25T18:30:00Z")));
     expect(lote).toBeLessThanOrEqual(TOPE);
   });
+
+  it("las vistas que arman varias consultas las agrupan: pocas idas a D1 por pestaña", async () => {
+    const hoy = "2026-11-25";
+    const casos: [string, "ADMIN" | "OPERADOR_AGENDA" | "RECEPCION" | "INSTRUCTOR", number][] = [
+      ["/panel", "ADMIN", 2],
+      ["/panel", "OPERADOR_AGENDA", 2],
+      ["/panel", "INSTRUCTOR", 2],
+      ["/panel", "RECEPCION", 2],
+      ["/dashboard", "ADMIN", 2],
+      ["/estadisticas?desde=2026-11-01&hasta=2026-11-25", "ADMIN", 2],
+      [`/meson?fecha=${hoy}`, "RECEPCION", 2],
+      [`/agendas/GENERAL/dia/${hoy}`, "OPERADOR_AGENDA", 2],
+      ["/agendas/GENERAL/disponibilidad?mes=2026-11", "OPERADOR_AGENDA", 2],
+    ];
+    for (const [ruta, rol, tope] of casos) {
+      const sesion = await entrar(rol);
+      let estado = 0;
+      const idas = await medir(async () => { estado = (await llamar(ruta, { sesion })).status; });
+      expect(estado, `${rol} ${ruta}`).toBe(200);
+      expect(idas, `${rol} ${ruta}`).toBeLessThanOrEqual(tope);
+    }
+  });
+
+  it("la regeneración no reescribe cupos sin cambios", async () => {
+    const ahora = new Date("2026-11-25T18:30:00Z");
+    for (let vuelta = 0; vuelta < 200; vuelta += 1) {
+      const lote = await publicarCuposLote(env.DB, ahora);
+      if (!lote.pendiente) break;
+    }
+    const lotes = { n: 0 };
+    const original = env.DB.batch.bind(env.DB);
+    env.DB.batch = (async (stmts: D1PreparedStatement[]) => {
+      lotes.n += 1;
+      return original(stmts);
+    }) as D1Database["batch"];
+    try {
+      const otra = await publicarCuposLote(env.DB, ahora);
+      expect(otra).toEqual({ escritos: 0, pendiente: false });
+    } finally {
+      env.DB.batch = original;
+    }
+    expect(lotes.n).toBe(0);
+  });
 });

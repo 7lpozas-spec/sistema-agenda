@@ -99,14 +99,14 @@ export function Fecha({
 
   return (
     <div ref={caja} className="relative">
-      <div className="grid gap-1 text-xs font-medium text-muted">
-        <label htmlFor={id}>{etiqueta}</label>
-        <span className="flex h-10 overflow-hidden rounded-lg border border-line bg-white">
+      <div className="grid gap-1">
+        <label htmlFor={id} className="etiqueta">{etiqueta}</label>
+        <span className="campo-grupo">
           <input
             id={id}
             inputMode="numeric"
             placeholder="dd-mm-aaaa"
-            className="min-w-[8.5rem] flex-1 bg-transparent px-3 text-sm font-normal text-ink outline-none"
+            className="min-w-[8.5rem] flex-1 bg-transparent px-3 txt-sm text-ink outline-none"
             value={texto}
             onChange={(evento) => {
               setTexto(evento.target.value);
@@ -115,17 +115,17 @@ export function Fecha({
             }}
             onBlur={() => setTexto(textoFecha(valor))}
           />
-          <button type="button" className="px-2 font-normal text-muted" aria-label="Abrir calendario" aria-expanded={abierto} onClick={() => setAbierto((v) => !v)}>▾</button>
+          <button type="button" className="px-3 text-muted hover:text-ink" aria-label="Abrir calendario" aria-expanded={abierto} onClick={() => setAbierto((v) => !v)}>▾</button>
         </span>
       </div>
       {abierto ? (
-        <div role="dialog" aria-label={etiqueta} id={`${reactId}-cal`} className="absolute z-30 mt-1 w-[17.5rem] rounded-xl border border-line bg-white p-3 shadow-lg">
+        <div role="dialog" aria-label={etiqueta} id={`${reactId}-cal`} className="absolute z-30 mt-1 w-[17.5rem] rounded-[var(--radius-card)] border border-line bg-white p-4 shadow-[var(--shadow-pop)]">
           <div className="mb-2 flex items-center justify-between">
-            <button type="button" className="h-8 w-8 rounded-lg hover:bg-paper" aria-label="Mes anterior" onClick={() => mover(-1)}>‹</button>
-            <p className="text-sm font-semibold capitalize">{MESES[numero - 1]} {anio}</p>
-            <button type="button" className="h-8 w-8 rounded-lg hover:bg-paper" aria-label="Mes siguiente" onClick={() => mover(1)}>›</button>
+            <button type="button" className="h-8 w-8 rounded-control hover:bg-paper" aria-label="Mes anterior" onClick={() => mover(-1)}>‹</button>
+            <p className="txt-sm font-semibold capitalize">{MESES[numero - 1]} {anio}</p>
+            <button type="button" className="h-8 w-8 rounded-control hover:bg-paper" aria-label="Mes siguiente" onClick={() => mover(1)}>›</button>
           </div>
-          <div className="grid gap-1 text-center text-[11px] font-medium uppercase text-muted" style={{ gridTemplateColumns: `repeat(${grilla.cortas.length}, minmax(0, 1fr))` }}>
+          <div className="grid gap-1 text-center txt-xs font-medium uppercase text-muted" style={{ gridTemplateColumns: `repeat(${grilla.cortas.length}, minmax(0, 1fr))` }}>
             {grilla.cortas.map((dia) => <span key={dia}>{dia}</span>)}
           </div>
           <div className="mt-1 grid gap-1" style={{ gridTemplateColumns: `repeat(${grilla.cortas.length}, minmax(0, 1fr))` }}>
@@ -136,7 +136,7 @@ export function Fecha({
                 <button
                   key={iso}
                   type="button"
-                  className={`h-8 rounded-lg text-sm ${activo ? "bg-[#1e283c] text-white" : "hover:bg-paper"}`}
+                  className={`h-8 rounded-control txt-sm ${activo ? "bg-pine text-white" : "hover:bg-paper"}`}
                   onClick={() => {
                     alCambiar(iso);
                     setAbierto(false);

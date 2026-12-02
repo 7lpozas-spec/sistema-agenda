@@ -1,9 +1,9 @@
 import { createApp, tareasProgramadas } from "./app";
-import { AgendaLock, CaptureSession } from "./locks";
+import { AgendaLock, CaptureSession, GuardiaIngreso } from "./locks";
 
 const app = createApp();
 
-export { AgendaLock, CaptureSession };
+export { AgendaLock, CaptureSession, GuardiaIngreso };
 
 export default {
   fetch: app.fetch,

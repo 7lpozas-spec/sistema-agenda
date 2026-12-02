@@ -10,4 +10,8 @@ interface Env {
   MIGRATION_SCHEMA?: string;
   MIGRATION_REFERENCE?: string;
   MIGRATION_FOTO?: string;
+  MIGRATION_MESON?: string;
+  MIGRATION_EXAMEN?: string;
+  MIGRATION_SIN_FOTO?: string;
+  MIGRATION_INDICES?: string;
 }

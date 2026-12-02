@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { liberarCupos, tomarCupos } from "./servicios/reservas";
+import { ControlIngreso, type Revision } from "./security/ingreso";
 
 /**
  * Un objeto por agenda. Serializa crear, reagendar y cancelar para que dos
@@ -71,4 +72,25 @@ export function sala(env: Env): DurableObjectStub<CaptureSession> {
 
 export function candado(env: Env, agendaId: string): DurableObjectStub<AgendaLock> {
   return env.AGENDA_LOCK.get(env.AGENDA_LOCK.idFromName(agendaId));
+}
+
+/** Un solo objeto lleva la cuenta de intentos de ingreso, en memoria. No escribe en D1. */
+export class GuardiaIngreso extends DurableObject<Env> {
+  private control = new ControlIngreso();
+
+  revisar(ip: string, cuenta: string): Revision {
+    return this.control.revisar(ip, cuenta, Date.now());
+  }
+
+  fallo(ip: string, cuenta: string): Revision {
+    return this.control.fallo(ip, cuenta, Date.now());
+  }
+
+  exito(ip: string, cuenta: string): void {
+    this.control.exito(ip, cuenta);
+  }
+}
+
+export function guardiaIngreso(env: Env): DurableObjectStub<GuardiaIngreso> {
+  return env.GUARDIA_INGRESO.get(env.GUARDIA_INGRESO.idFromName("ingreso"));
 }
